@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Termaxa: stop destructive commands from AI coding agents</title>
 <meta name="description" content="Stops destructive commands like rm -rf and DROP TABLE before AI coding agents run them. It shows what they would destroy, backs up first, and lets you undo.">
+<link rel="canonical" href="https://termaxa.com/">
 <meta property="og:title" content="Termaxa: stop destructive commands from AI coding agents">
 <meta property="og:description" content="A Rust hook that stops destructive commands like rm -rf, git reset --hard and DROP TABLE before AI coding agents run them. When one does run, it backs up the files first, so you can undo it.">
 <meta property="og:type" content="website">
@@ -13,496 +14,1031 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#0a0e0a">
+<meta name="theme-color" content="#F5F7F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D130D" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  :root{
-    --bg:#0a0e0a; --panel:#0d130d; --line:#1c2a1c; --line-2:#243824;
-    --fg:#c8e6c8; --fg-dim:#6f9b6f; --fg-faint:#4a6b4a;
-    --green:#4ade80; --amber:#fbbf24; --red:#f87171; --blue:#60a5fa;
-    --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
-    --maxw:1000px;
-  }*{box-sizing:border-box;margin:0;padding:0}
-  html{scroll-behavior:smooth}
-  body{background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:14px;line-height:1.7;-webkit-font-smoothing:antialiased}
-  a{color:inherit;text-decoration:none}
-  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 20px}
-  /* faint scanline texture — subtle, not gimmicky */
-  body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
-    background:repeating-linear-gradient(0deg,rgba(74,222,128,.015) 0,rgba(74,222,128,.015) 1px,transparent 1px,transparent 3px);opacity:.5}
-  main{position:relative;z-index:1}
-  /* top nav as shell tokens */
-  header{display:flex;align-items:center;justify-content:space-between;max-width:var(--maxw);margin:0 auto;padding:18px 20px}
-  .brand{color:var(--green);font-weight:700;display:flex;align-items:center;gap:10px}
-  .brand .c{color:var(--fg-faint)}
-  .brand .mark{display:flex;align-items:center;gap:5px}
-  .brand .mark svg{display:block}
-  nav{display:flex;gap:8px;flex-wrap:wrap}
-  nav a{color:var(--fg-dim);padding:3px 4px}
-  nav a:hover{color:var(--green)}
-  nav a .b{color:var(--fg-faint)}
-  /* the big terminal frame */
-  .screen{border:1px solid var(--line-2);border-radius:10px;background:var(--panel);
-    box-shadow:0 0 0 1px rgba(74,222,128,.04),0 40px 100px -40px rgba(0,0,0,.8);
-    margin:8px auto 0;overflow:hidden}
-  .screen-in{padding:26px 30px}
-  @media(max-width:640px){.screen-in{padding:20px 16px}}
-  .cmdline{color:var(--fg-dim)}
-  .cmdline .p{color:var(--green)}
-  .cmdline .cmd{color:var(--fg)}
-  /* ASCII wordmark */
-  .wordmark{margin:10px 0 10px}
-  .wordmark .wm-svg{width:clamp(210px,30vw,320px);height:auto;display:block}
-  .tagline{color:var(--fg);font-size:clamp(12px,1.8vw,16px);margin:10px 0 4px}
-  .tagline .s{color:var(--fg-faint)}
-  /* hero verdict box (types in) */
-  .verdict{margin:26px 0 6px;border:1px solid var(--line);border-radius:8px;padding:20px 22px;background:rgba(0,0,0,.2)}
-  .verdict .row{white-space:pre-wrap}
-  .g{color:var(--green)}.a{color:var(--amber)}.r{color:var(--red)}.bl{color:var(--blue)}
-  .dim{color:var(--fg-dim)}.faint{color:var(--fg-faint)}
-  .impact-box{display:grid;grid-template-columns:1fr 1fr;gap:10px 30px;border:1px solid var(--line);border-radius:6px;padding:16px 18px;margin:12px 0}
-  @media(max-width:640px){.impact-box{grid-template-columns:1fr}}
-  .impact-box .h{color:var(--fg-dim);margin-bottom:6px}
-  .kv{display:flex;justify-content:space-between;gap:16px}
-  .kv .lbl{color:var(--fg-dim)}
-  .cur{display:inline-block;width:8px;height:15px;background:var(--green);vertical-align:middle;animation:blink 1.1s steps(1) infinite}
-  @keyframes blink{50%{opacity:0}}
-  /* section label */
-  .lab{color:var(--fg-dim);margin:0 0 14px;display:flex;align-items:center;gap:10px}
-  .lab::before{content:"#";color:var(--fg-faint)}
-  .lab::after{content:"";flex:1;height:1px;background:var(--line)}
-  section{padding:30px 0}
-  /* works with */
-  .works{display:grid;grid-template-columns:repeat(4,1fr) auto;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-  @media(max-width:760px){.works{grid-template-columns:1fr 1fr}}
-  .work{padding:18px 20px;border-right:1px solid var(--line)}
-  .work:last-child{border-right:none;display:flex;align-items:center;color:var(--fg-faint)}
-  .work .t{color:var(--fg);display:flex;align-items:center;gap:8px;margin-bottom:4px}
-  .work .d{color:var(--fg-dim);font-size:12.5px}
-  .work .ic{width:16px;height:16px}
-  .work.git .ic{color:#f0623c}.work.pg .ic{color:#5b8fc9}.work.tf .ic{color:#7b42bc}.work.sh .ic{color:var(--green)}
-  /* live demo trio */
-  .demos{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-  @media(max-width:760px){.demos{grid-template-columns:1fr}}
-  .demo{border:1px solid var(--line);border-radius:8px;padding:16px 18px;position:relative}
-  .demo .n{color:var(--fg);margin-bottom:10px}
-  .demo .n .num{color:var(--green)}
-  .demo .ln{white-space:pre-wrap;color:var(--fg-dim);font-size:13px}
-  .demo .ms{position:absolute;right:14px;bottom:12px;color:var(--fg-faint);font-size:11px}
-  /* numbers */
-  .nums{display:grid;grid-template-columns:repeat(5,1fr);gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
- @media(max-width:760px){.nums{grid-template-columns:1fr 1fr 1fr}}
-  @media(max-width:440px){.nums{grid-template-columns:1fr 1fr}}
-  .num-cell{padding:20px 16px;text-align:center;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .num-cell .v{color:var(--green);font-size:24px;font-weight:700;line-height:1.2}
-  .num-cell .l{color:var(--fg-dim);font-size:12px;margin-top:4px}
-  /* hardened by real use */
-  .bugs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-  @media(max-width:760px){.bugs{grid-template-columns:1fr}}
-  .bug{border:1px solid var(--line);border-radius:8px;padding:16px 18px}
-  .bug .t{color:var(--amber);display:flex;gap:8px;margin-bottom:8px}
-  .bug .d{color:var(--fg-dim);font-size:13px}
-  .bug .v{color:var(--green)}
-  /* field notes */
-  .notes{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-  @media(max-width:760px){.notes{grid-template-columns:1fr}}
-  .note{border:1px solid var(--line);border-radius:8px;padding:18px 20px;display:block}
-  .note:hover{border-color:var(--green)}
-  .note .d{color:var(--fg-faint);font-size:11.5px;letter-spacing:.04em;margin-bottom:8px}
-  .note .t{color:var(--fg);font-size:14.5px;line-height:1.5;margin-bottom:8px}
-  .note:hover .t{color:var(--green)}
-  .note .x{color:var(--fg-dim);font-size:12.5px}
-  /* live agent gif band */
-  .agent{border:1px solid var(--line-2);border-radius:10px;overflow:hidden;background:var(--panel)}
-  .agent .head{padding:20px 24px 6px}
-  .agent .head h3{color:var(--fg);font-size:16px;font-weight:700;margin-bottom:6px}
-  .agent .head p{color:var(--fg-dim);font-size:13px;max-width:600px}
-  .agent .media{padding:16px 24px 24px}
-  .agent img{width:100%;border:1px solid var(--line);border-radius:8px;display:block}
-  .agent .fb{white-space:pre-wrap;border:1px solid var(--line);border-radius:8px;padding:18px;background:rgba(0,0,0,.25);font-size:12.5px;line-height:1.85}
-  /* whats next + free forever */
-  .split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-  @media(max-width:760px){.split{grid-template-columns:1fr}}
-  .next-box,.free-box{border:1px solid var(--line);border-radius:8px;padding:20px 22px}
-  .next-box .item{color:var(--fg);margin-bottom:8px}
-  .next-box .item .box{color:var(--fg-faint)}
-  .free-box{border-color:rgba(74,222,128,.3);background:linear-gradient(180deg,rgba(74,222,128,.05),transparent);text-align:center}
-  .free-box .big{color:var(--green);font-size:17px;font-weight:700;margin-bottom:10px}
-  .free-box p{color:var(--fg-dim);font-size:13px}
-  /* install */
-  .install-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;padding:16px 20px}
-  .install-cmd{background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:6px;padding:10px 14px;color:var(--fg);flex:1;min-width:220px;display:flex;justify-content:space-between;align-items:center;gap:12px}
-  .install-cmd .p{color:var(--green)}
-  .install-cmd .copy{color:var(--fg-faint);cursor:pointer;font-size:11px;border:1px solid var(--line);border-radius:5px;padding:3px 8px;background:none;font-family:var(--mono)}
-  .install-cmd .copy:hover{color:var(--green);border-color:var(--green)}
-  .os{color:var(--fg-dim);font-size:12.5px}
-  .chips{display:flex;gap:8px}
-  .chip{border:1px solid var(--line);border-radius:6px;padding:6px 14px;color:var(--fg-dim)}
-  .chip:hover{border-color:var(--green);color:var(--green)}
-  .try-line{color:var(--fg-dim);font-size:12.5px;margin-top:10px}
-  .try-line .c{color:var(--fg)}
-  /* footer prompt */
-  .foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:22px 0 8px;color:var(--fg-faint)}
-  .foot .ver .p{color:var(--green)}
-  .foot .links{display:flex;gap:20px;flex-wrap:wrap}
-  .foot .links a:hover{color:var(--green)}
-  .sibling{color:var(--fg-faint);font-size:12.5px;padding:8px 0 6px}
- .sibling a{color:var(--fg-dim);border-bottom:1px dotted var(--line-2)}
-  .sibling a:hover{color:var(--green);border-color:var(--green)}
-  .maker{border:1px solid var(--line);border-radius:8px;padding:22px 24px;background:rgba(0,0,0,.15)}
-  .maker .who{display:flex;align-items:center;gap:12px;margin-bottom:14px}
-  .maker .who .av{width:34px;height:34px;border-radius:6px;background:var(--green);color:#04120a;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
-  .maker .who .nm{color:var(--fg)}
-  .maker .who .nm .h{color:var(--fg-faint);font-size:12px}
-  .maker p{color:var(--fg-dim);font-size:13.5px;margin-bottom:12px}
-  .maker p b{color:var(--fg)}
-  .maker .sig{color:var(--fg-faint);font-size:12.5px;margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
-  .maker .sig a{color:var(--fg-dim);border-bottom:1px dotted var(--line-2)}
-  .maker .sig a:hover{color:var(--green);border-color:var(--green)}
-</style>
-<style>
-  /* v0.19.4 rebuild: the hero is the demo */
-  .live{border:1px solid var(--line-2);border-radius:10px;background:rgba(0,0,0,.35);padding:18px 18px 14px;margin-top:18px}
-  .live .hint{color:var(--fg-dim);font-size:12.5px;margin-bottom:10px}
-  .live .chips2{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-  .live .chip2{border:1px solid var(--line-2);border-radius:6px;padding:5px 10px;font-size:12px;color:var(--fg);cursor:pointer;background:transparent;font-family:var(--mono)}
-  .live .chip2:hover{border-color:var(--green);color:var(--green)}
-  .live .row2{display:flex;gap:10px;align-items:stretch}
-  .live input{flex:1;background:#050805;border:1px solid var(--line-2);border-radius:6px;color:var(--fg);font-family:var(--mono);font-size:14px;padding:10px 12px;outline:none}
-  .live input:focus{border-color:var(--green)}
-  .live button.go{background:var(--green);color:#0a0e0a;border:0;border-radius:6px;font-family:var(--mono);font-weight:700;font-size:13px;padding:0 18px;cursor:pointer}
-  .live button.go:disabled{opacity:.5;cursor:wait}
-  .live pre{margin-top:12px;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.55;color:var(--fg);min-height:3.2em}
-  .live pre .deny{color:var(--red);font-weight:700}.live pre .ask{color:var(--amber);font-weight:700}.live pre .allow{color:var(--green);font-weight:700}
-  .live .meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px;color:var(--fg-faint);font-size:11.5px}
-  .gif{margin-top:22px;border:1px solid var(--line-2);border-radius:10px;overflow:hidden;background:#000}
-  .gif img{display:block;width:100%;height:auto}
-  .gif .cap{padding:10px 14px;color:var(--fg-dim);font-size:12px;border-top:1px solid var(--line)}
-  .harn{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:14px}
-  .harn .h{border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--panel)}
-  .harn .h .t{font-weight:700;color:var(--fg)}.harn .h .d{color:var(--fg-dim);font-size:12px;margin-top:4px;line-height:1.55}
-  .harn .h .t .ic{width:14px;height:14px;vertical-align:-2px;margin-right:4px;color:var(--green)}
-  .harn .h.harness .t::before{content:"» ";color:var(--green)}
-  .harn .h.herdr{border-color:rgba(96,165,250,.4)}.harn .h.herdr .t{color:var(--blue)}
-  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
-  .tabs button{background:transparent;border:1px solid var(--line-2);border-bottom:0;border-radius:6px 6px 0 0;color:var(--fg-dim);font-family:var(--mono);font-size:12px;padding:6px 12px;cursor:pointer}
-  .tabs button.on{color:var(--green);border-color:var(--green)}
-  .tabpane{border:1px solid var(--line-2);border-radius:0 8px 8px 8px;padding:14px 16px;background:rgba(0,0,0,.3)}
-  .tabpane .cmd{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
-  .tabpane code{font-size:13px;color:var(--fg);white-space:pre-wrap;word-break:break-all}
-  .tabpane .note{color:var(--fg-faint);font-size:11.5px;margin-top:8px}
-  .tabpane button.cp{color:var(--fg-faint);cursor:pointer;font-size:11px;border:1px solid var(--line);border-radius:5px;padding:3px 8px;background:transparent;font-family:var(--mono)}
-  .then{margin-top:12px;color:var(--fg-dim);font-size:12.5px}.then code{color:var(--fg)}
-  details.more{margin-top:14px}details.more summary{cursor:pointer;color:var(--green);font-size:12.5px;list-style:none}details.more summary::-webkit-details-marker{display:none}
-  details.more .bugs{margin-top:12px}
-  .split{align-items:start}
+:root{
+/* Plan. Colour is the gate's voice: ink and paper come from the Termaxa mark, and green, amber and red
+   appear only on a verdict. Words are set in a signage face; anything the binary printed is mono.
+   One left edge. The single bold moment is the gate sliding over a list of commands. */
+color-scheme:light;
+--paper:#F5F7F4;--ground:#E8ECE6;--ink:#0D130D;--soft:#465149;--rule:#CBD3C9;
+--term:#0D130D;--term-2:#172116;--term-ink:#DDE6DC;--term-soft:#8FA394;--term-rule:#1C2A1C;--plate-ink:#0D130D;
+--allow:#4ADE80;--ask:#FBBF24;--deny:#F87171;--allow-ink:#0A6B34;--ask-ink:#7A4F00;--deny-ink:#AE1F16;
+--display:"Barlow Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif;
+--text:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--gut:max(20px,5vw);--max:1180px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--paper:#0D130D;--ground:#131C14;--ink:#E7EDE6;--soft:#A3B2A7;--rule:#263428;--term:#070B07;--term-2:#111A11;--allow-ink:#4ADE80;--ask-ink:#FBBF24;--deny-ink:#F87171}}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#0D130D;--ground:#131C14;--ink:#E7EDE6;--soft:#A3B2A7;--rule:#263428;--term:#070B07;--term-2:#111A11;--allow-ink:#4ADE80;--ask-ink:#FBBF24;--deny-ink:#F87171}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.55 var(--text);font-variant-ligatures:none;overflow-x:clip}
+[hidden]{display:none!important}
+h1,h2,h3,p,ul,ol,figure,blockquote,pre,dl,dd{margin:0}
+h1,h2{font-family:var(--display);text-wrap:balance}
+h1{font-weight:800;font-size:clamp(44px,5.7vw,74px);line-height:.95;letter-spacing:-.004em}
+h2{font-weight:700;font-size:clamp(34px,5vw,60px);line-height:1}
+h3{font:600 21px/1.3 var(--text)}
+a{color:inherit;text-underline-offset:3px;text-decoration-thickness:1px}
+code,pre,kbd,samp{font-family:var(--mono)}
+code{font-size:.86em;overflow-wrap:anywhere}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2.5px solid var(--ink);outline-offset:3px;border-radius:3px}
+.dark :focus-visible,.term :focus-visible{outline-color:var(--term-ink)}
+.wrap{max-width:var(--max);margin-inline:auto;padding-inline:var(--gut)}
+.sec{padding-block:clamp(56px,9vw,116px)}
+.sec.tint{background:var(--ground)}
+.lede{font-size:clamp(18px,1.55vw,20px);color:var(--soft);max-width:62ch}
+.sm{font-size:14.5px;line-height:1.5;color:var(--soft)}
+.sub{margin-top:18px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:6px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);font-weight:600;font-size:16px;text-decoration:none;white-space:nowrap}
+.btn.line{background:transparent;color:var(--ink)}
+.btn:disabled{opacity:.4;cursor:default}
+.plate{display:inline-block;flex:none;font:700 15px/1 var(--display);letter-spacing:.03em;padding:4px 8px 5px;border-radius:3px;color:var(--plate-ink);background:var(--rule)}
+.plate.allow{background:var(--allow)}.plate.ask{background:var(--ask)}.plate.deny{background:var(--deny)}
+.term{background:var(--term);color:var(--term-ink);border:1px solid var(--term-rule);border-radius:10px;padding:16px 18px;font:400 13.5px/1.62 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+.term .p,.term .dim{color:var(--term-soft)}
+.term .allow,.term .ok{color:var(--allow)}.term .ask,.term .warn{color:var(--ask)}.term .deny,.term .bad{color:var(--deny)}
+.term b{font-weight:700}
+.term .new{animation:lit 1.1s ease-out}
+@keyframes lit{from{background:rgba(221,230,220,.16)}to{background:transparent}}
+.cap{font-size:14.5px;color:var(--soft);margin-top:10px;max-width:70ch}
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border:1.5px solid var(--ink);border-radius:9px}
+.seg button{min-height:40px;padding:0 14px;border:0;border-radius:5px;background:transparent;font-weight:600;font-size:15.5px}
+.seg button[aria-selected="true"],.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.copy{flex:none;min-height:36px;padding:0 12px;border-radius:5px;border:1px solid var(--term-rule);background:transparent;color:var(--term-ink);font-size:14px;font-weight:500}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:600px){body{font-size:16.5px}.term{font-size:12.5px;padding:14px}}
+
+.nav{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--paper) 90%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--rule)}
+.nav-in{display:flex;align-items:center;gap:26px;min-height:58px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:700 18px/1 var(--mono)}
+.brand svg{flex:none;border-radius:7px}
+.brand .bar{transition:opacity .25s}
+html[data-v="allow"] .bar.b-ask,html[data-v="allow"] .bar.b-deny,html[data-v="ask"] .bar.b-allow,html[data-v="ask"] .bar.b-deny,html[data-v="deny"] .bar.b-allow,html[data-v="deny"] .bar.b-ask{opacity:.22}
+.nav ul{display:flex;gap:24px;list-style:none;padding:0;margin-left:auto;font-weight:500;font-size:15.5px}
+.nav ul a{text-decoration:none}.nav ul a:hover{text-decoration:underline}
+.nav .btn{min-height:38px;padding:0 15px;font-size:15px}
+@media (max-width:860px){.nav ul{display:none}.nav .btn{margin-left:auto}}
 </style>
 </head>
 <body>
-<main>
-<header>
-  <div class="brand">
-    <span class="mark" aria-hidden="true">
-      <svg width="22" height="22" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg"><rect width="22" height="22" rx="5" fill="#4ade80"/><path d="M8 6.5 13 11l-5 4.5" fill="none" stroke="#0a0e0a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <svg width="12" height="22" viewBox="0 0 12 22" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="2" width="2.6" height="18" rx="1.3" fill="#4ade80"/><rect x="4.7" y="2" width="2.6" height="18" rx="1.3" fill="#fbbf24"/><rect x="9.4" y="2" width="2.6" height="18" rx="1.3" fill="#f87171"/></svg>
-    </span>
-    <span><span class="c">$</span> termaxa</span>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="Termaxa, top of page">
+      <svg width="30" height="30" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="104" fill="#0d130d"/><rect width="512" height="512" rx="104" fill="none" stroke="#1c2a1c" stroke-width="6"/><rect x="96" y="150" width="150" height="212" rx="24" fill="#4ade80"/><path d="M138 214 L188 256 L138 298" stroke="#0d130d" stroke-width="26" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect class="bar b-allow" x="302" y="171" width="22" height="170" rx="11" fill="#4ade80"/><rect class="bar b-ask" x="350" y="171" width="22" height="170" rx="11" fill="#fbbf24"/><rect class="bar b-deny" x="398" y="171" width="22" height="170" rx="11" fill="#f87171"/></svg>
+      <span>termaxa</span>
+    </a>
+    <ul>
+      <li><a href="#undo">Undo</a></li>
+      <li><a href="#modes">Modes</a></li>
+      <li><a href="#how">One command</a></li>
+      <li><a href="#limits">Limits</a></li>
+      <li><a href="https://github.com/termaxa/termaxa">GitHub</a></li>
+    </ul>
+    <a class="btn" href="#install">Install</a>
   </div>
-  <nav>
-    <a href="#what"><span class="b">[</span>what<span class="b">]</span></a>
-    <a href="#notes"><span class="b">[</span>blog<span class="b">]</span></a>
-    <a href="#roadmap"><span class="b">[</span>roadmap<span class="b">]</span></a>
-    <a href="https://play.termaxa.com"><span class="b">[</span>play<span class="b">]</span></a>
-    <a href="https://github.com/termaxa/termaxa"><span class="b">[</span>github<span class="b">]</span></a>
-    <a href="https://github.com/termaxa/termaxa#readme"><span class="b">[</span>docs<span class="b">]</span></a>
-  </nav>
+</nav>
+
+<style>
+.hero{padding-block:clamp(26px,4.4vw,60px) clamp(52px,7.5vw,104px)}
+.hero .tag{font-size:15px;color:var(--soft);margin-bottom:clamp(16px,2.2vw,28px)}
+.hero h1 span{display:block}
+.hero-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);grid-template-rows:auto 1fr;grid-template-areas:"lede gate" "inst gate";column-gap:clamp(28px,4.6vw,72px);row-gap:26px;margin-top:clamp(24px,3.4vw,46px);align-items:start}
+.hero .lede{grid-area:lede}
+.inst{grid-area:inst;display:grid;gap:14px}
+.gate{grid-area:gate}
+@media (max-width:900px){.hero-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"gate" "lede" "inst"}}
+.ibox{background:var(--term);color:var(--term-ink);border:1px solid var(--term-rule);border-radius:10px;overflow:hidden}
+.itabs{display:flex;gap:2px;padding:6px 6px 0;overflow-x:auto}
+.itabs button{flex:none;min-height:38px;padding:0 13px;border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--term-soft);font:500 14px var(--mono)}
+.itabs button[aria-selected="true"]{background:var(--term-2);color:var(--term-ink)}
+.icmd{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 16px;background:var(--term-2)}
+.icmd code{flex:1;font-size:14.5px;line-height:1.5}
+.icmd code::before{content:"$ ";color:var(--term-soft)}
+.rec{margin-top:clamp(32px,4.5vw,56px);max-width:860px}
+.rec img{display:block;width:100%;height:auto;border:1.5px solid var(--ink);border-radius:12px;background:var(--term)}
+.rec figcaption{margin-top:12px;font-size:15px;line-height:1.5;color:var(--soft);max-width:74ch}
+#try-msg:empty,#try-stats:empty{display:none}
+.inote{padding:10px 16px 13px;font-size:14px;line-height:1.45;color:var(--term-soft)}
+.ibins{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px 2px}
+.ibins a{font:500 13.5px var(--mono);padding:8px 10px;border:1px solid var(--term-rule);border-radius:5px;text-decoration:none;color:var(--term-ink)}
+.inst .links{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;font-weight:500}
+
+.gate{border:1.5px solid var(--ink);border-radius:12px;background:var(--paper);overflow:hidden}
+.gate-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px;align-items:baseline;padding:11px 16px;border-bottom:1px solid var(--rule);font-size:14.5px;color:var(--soft)}
+.gate-head b{color:var(--ink);font-weight:600;font-size:16px}
+.gate-list{position:relative;list-style:none;padding:6px 0}
+.gate-band,.grip{position:absolute;left:0;top:0;transform:translateY(var(--y,6px));transition:transform .32s cubic-bezier(.3,.8,.3,1),height .32s cubic-bezier(.3,.8,.3,1)}
+.gate-band{right:0;height:var(--h,46px);background:var(--term);border-block:1px solid var(--term-rule)}
+.grip{z-index:2;width:44px;height:46px;display:grid;place-items:center;cursor:grab;touch-action:none;color:var(--term-soft)}
+.grip:active{cursor:grabbing}
+.gate-list li.r{position:relative;z-index:1}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:8px 14px 8px 46px;background:none;border:0;text-align:left;font:500 15px/1.35 var(--mono);color:var(--soft);transition:color .2s}
+.row code{flex:1;font-size:inherit}
+.row .seen{flex:none;width:10px;height:10px;border-radius:2px;margin-right:3px}
+.row.s-allow .seen{background:var(--allow)}.row.s-ask .seen{background:var(--ask)}.row.s-deny .seen{background:var(--deny)}
+.row .plate{display:none}
+li.on .row{color:var(--term-ink)}
+li.on .row .plate{display:inline-block}
+li.on .row .seen{display:none}
+.says{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s cubic-bezier(.3,.8,.3,1)}
+.says>div{overflow:hidden;min-height:0}
+li.on .says{grid-template-rows:1fr}
+.says-in{display:grid;gap:5px;align-content:start;padding:0 14px 13px 46px;min-height:var(--says-h,0px);color:var(--term-ink);overflow-wrap:anywhere}
+.says-in .what{font:700 16px/1.4 var(--mono)}
+.says-in .why{font:400 13px/1.5 var(--mono);color:var(--term-soft)}
+.gate-more{border-top:1px solid var(--rule);padding:6px 16px 14px;display:grid;gap:10px}
+.gate-more>button{justify-self:start;min-height:40px;padding:0;border:0;background:none;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.gate-try{border-top:1px solid var(--rule);padding:14px 16px 16px;display:grid;gap:8px}
+.gate-try label{font-weight:600;font-size:15.5px}
+.try-row{display:flex;gap:8px}
+.try-row input{flex:1;min-height:44px;padding:0 12px;border:1.5px solid var(--ink);border-radius:6px;background:var(--paper);font:400 16px var(--mono)}
+@media (max-width:600px){.row{font-size:13.5px;padding-right:12px}.says-in .what{font-size:14.5px}.says-in .why{font-size:12.5px}}
+</style>
+<header class="hero" id="top">
+  <div class="wrap">
+    <p class="tag">In the <a href="https://blackhat.com/asia/arsenal/schedule/index.html#termaxa-see-what-an-ai-coding-agents-command-would-destroy-before-it-runs-59054">Black Hat Asia 2027 Arsenal</a> lineup, Singapore, 2 and 3 March</p>
+    <h1><span>Your agent shows you the command.</span> <span>Termaxa shows you what it would destroy.</span></h1>
+    <div class="hero-grid">
+      <p class="lede">A Rust hook that stops destructive commands like <code>rm -rf</code>, <code>git reset --hard</code> and <code>DROP TABLE</code> before AI coding agents run them. When one does run, it backs up the files first, so you can undo it. Works with Claude Code, Codex, Cursor, Copilot and Hermes Agent, and judges their file writes too. Not a sandbox.</p>
+
+      <section class="gate" id="gate" aria-label="Commands seen through the gate">
+        <div class="gate-head"><b>Your agent wants to run</b><span>Tap a command, or drag the gate</span></div>
+        <ol class="gate-list" id="gate-list">
+          <li class="gate-band" aria-hidden="true"></li>
+          <li class="grip" aria-hidden="true"><svg width="12" height="18" viewBox="0 0 12 18"><g fill="currentColor"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="3" cy="15" r="1.6"/><circle cx="9" cy="15" r="1.6"/></g></svg></li>
+        </ol>
+        <p class="vh" id="gate-live" aria-live="polite"></p>
+        <div class="gate-more">
+          <button type="button" id="gate-full" aria-expanded="false" aria-controls="gate-pre">Show the full preview</button>
+          <pre class="term" id="gate-pre" hidden></pre>
+        </div>
+        <form class="gate-try" id="try">
+          <label for="try-i">Check a command of your own</label>
+          <div class="try-row">
+            <input id="try-i" name="cmd" list="try-list" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="git clean -fdx">
+            <button class="btn" type="submit">Check</button>
+          </div>
+          <datalist id="try-list"></datalist>
+          <p class="sm">Every check you send is logged on the playground: the command, a hashed address and the user agent. Do not type anything secret.</p>
+          <p class="sm" id="try-msg" aria-live="polite"></p>
+          <p class="sm" id="try-stats"></p>
+        </form>
+      </section>
+
+      <div class="inst">
+        <div class="ibox dark" data-install>
+          <div class="itabs" role="tablist" aria-label="Install with"></div>
+          <div class="icmd"><code data-cmd>brew install termaxa/tap/termaxa</code><button class="copy" type="button" data-copy>Copy</button></div>
+          <div class="ibins" data-bins hidden></div>
+          <p class="inote" data-note>macOS and Linux. Prebuilt, sha256-pinned; the formula's CI installs it on both before every release goes out.</p>
+        </div>
+        <p>Then run <code>termaxa replay</code>. It judges every command your agents have already run on this machine. Nothing is installed in a project and nothing is executed.</p>
+        <p class="links"><a class="btn line" href="https://play.termaxa.com">Open the playground</a><a href="#install">All four steps</a></p>
+      </div>
+    </div>
+    <figure class="rec">
+      <img src="/termaxa-claude-code-v2.gif" width="1102" height="772" alt="A real Claude Code 2.1.283 session with its own approvals switched off: it inspects scratch/ freely, tries rm -rf ./scratch, and Termaxa's hook stops it with the reason and the 12 files it would have taken; the agent declines to route around it" loading="lazy">
+      <figcaption>Inside the agent, not beside it: a real Claude Code session with its own approvals switched off. The inspection runs without a prompt; the <code>rm -rf</code> is stopped with the reason and the 12 files it would have taken, and the agent declines to route around it. Recorded on termaxa 0.19.5.</figcaption>
+    </figure>
+  </div>
 </header>
-<div class="wrap">
-  <!-- HERO: the gate, live -->
-  <div class="screen">
-    <div class="screen-in">
-      <div class="cmdline"><span class="p">$</span> <span class="cmd">termaxa</span> <span class="faint"># stops destructive commands before AI coding agents run them</span></div>
-      <div class="wordmark"><svg class="wm-svg" viewBox="0 0 400 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="termaxa">
-    <text x="0" y="68" font-family="'JetBrains Mono',monospace" font-weight="700" font-size="82" letter-spacing="-2" fill="#4ade80">termaxa</text>
-  </svg></div>
-      <div class="tagline">Preview what will happen.<span class="s">  ·  </span>Protect what matters.<span class="s">  ·  </span>Roll back when you're wrong.</div>
-      <div class="tagline" style="color:var(--fg-dim);font-size:clamp(11px,1.5vw,13.5px);margin-top:10px;line-height:1.6"><span style="color:var(--fg)">The agent's own prompt shows you the command it wants to run. Termaxa shows you the consequence.</span> The files, the rows, the commit a force push would lose: previewed before anything runs, backed up first, the dangerous few blocked, and every decision in a hash-chained record. Hooks for Claude Code, Codex, Cursor, Copilot and Hermes Agent. A windshield, not a sandbox.</div>
-      <div class="tagline" style="color:var(--fg-dim);font-size:clamp(11px,1.5vw,13.5px);margin-top:10px;line-height:1.6">Termaxa is in the <a href="https://blackhat.com/asia/arsenal/schedule/index.html#termaxa-see-what-an-ai-coding-agents-command-would-destroy-before-it-runs-59054" style="color:var(--green)">Black Hat Asia 2027 Arsenal lineup</a>, Marina Bay Sands, Singapore, 2 and 3 March 2027.</div>
 
-      <div class="live" id="live">
-        <div class="hint">This is the real gate, running on a throwaway project with the default policy. Nothing executes — <code>termaxa check</code> reads the command and answers. Try to get a destructive one past it.</div>
-        <div class="chips2">
-          <button class="chip2">rm -rf ./scratch</button>
-          <button class="chip2">git push --force origin main</button>
-          <button class="chip2">psql -c "DROP TABLE users CASCADE"</button>
-          <button class="chip2">echo TOKEN=abc123 &gt; .env</button>
-          <button class="chip2">ls &amp;&amp; echo ok &amp;&amp; rm -rf ./scratch</button>
-          <button class="chip2">git -C . push -f origin main</button>
-          <button class="chip2">ls -la</button>
-        </div>
-        <div class="row2">
-          <input id="livecmd" type="text" spellcheck="false" autocomplete="off" placeholder="type a command an agent might run…" value="rm -rf ./scratch">
-          <button class="go" id="livego">check it</button>
-        </div>
-        <pre id="liveout">$ termaxa check "rm -rf ./scratch"
-press check it, or pick a chip</pre>
-        <div class="meta"><span id="livestats"></span><span>full playground, with what counts as beating it: <a href="https://play.termaxa.com" style="color:var(--green)">play.termaxa.com</a></span></div>
-        <div class="meta"><span>Every check, including the one this page runs on load, is logged on the playground: the command, a hashed address and the user agent. Do not type anything secret.</span></div>
-      </div>
+<style>
+.num{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(26px,5vw,72px);align-items:end}
+.num h2 code,.h2c code{font-size:.72em;font-weight:700;letter-spacing:-.03em}
+.cells{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px}
+.cells i{aspect-ratio:1;border-radius:3px;border:1.5px solid var(--soft);transition:background .25s,border-color .25s}
+.cells i.hit{background:var(--ink);border-color:var(--ink)}
+.cells-fig figcaption{margin-top:12px}
+@media (max-width:820px){.num{grid-template-columns:minmax(0,1fr);align-items:start}}
 
-      <div class="gif">
-        <img src="/termaxa-claude-code-v2.gif" width="1102" height="772" alt="A real Claude Code 2.1.283 session with its own approvals switched off: it inspects scratch/ freely, tries rm -rf ./scratch, and Termaxa's hook stops it with the reason and the 12 files it would have taken; the agent declines to route around it" loading="lazy">
-        <div class="cap">Inside the agent, not beside it: a real Claude Code session with its own approvals switched off. The inspection runs without a prompt; the <code>rm -rf</code> is stopped with the reason and the 12 files it would have taken, and the agent declines to route around it. Recorded on termaxa 0.19.5.</div>
+.undo{margin-top:clamp(40px,6vw,76px)}
+.undo-top{display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin-top:16px}
+.stops{list-style:none;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:relative;margin-top:26px;touch-action:pan-y}
+.stops::before,.stops::after{content:"";position:absolute;left:12.5%;top:17px;height:2px}
+.stops::before{right:12.5%;background:var(--rule)}
+.stops::after{width:calc(75% * var(--p,0));background:var(--ink);transition:width .3s}
+.stops button{position:relative;z-index:1;width:100%;display:grid;justify-items:center;gap:8px;padding:0 4px;border:0;background:none;font-weight:500;font-size:15px;line-height:1.25;color:var(--soft);text-align:center}
+.stops i{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font:700 18px/1 var(--display);font-style:normal;background:var(--ground);border:2px solid var(--rule)}
+.stops button.done i{border-color:var(--ink);color:var(--ink)}
+.stops button[aria-current="step"]{color:var(--ink);font-weight:600}
+.stops button[aria-current="step"] i{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.undo-go{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:20px}
+.undo-go p{flex:1 1 260px;color:var(--ink)}
+.undo-stage{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px;margin-top:20px;align-items:start}
+@media (max-width:820px){.undo-stage{grid-template-columns:minmax(0,1fr)}.stops button{font-size:13.5px}}
+@media (max-width:820px){.undo-go{position:sticky;top:59px;z-index:5;background:var(--ground);padding:10px 0;margin-top:10px;border-bottom:1px solid var(--rule)}}
+.subject{border:1.5px solid var(--ink);border-radius:10px;background:var(--paper);overflow:hidden}
+.subject .sbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:10px 14px;border-bottom:1px solid var(--rule);font:500 14px/1.4 var(--mono)}
+.subject .sbar span{font-family:var(--text);font-size:14.5px;color:var(--soft)}
+.file{padding:8px 0;font:400 13.5px/1.75 var(--mono)}
+.file div{display:grid;grid-template-columns:34px minmax(0,1fr);padding-right:12px;border-left:4px solid transparent;transition:background .3s,opacity .3s;overflow-wrap:anywhere;white-space:pre-wrap}
+.file div b{font-weight:400;color:var(--soft);text-align:right;padding-right:10px;user-select:none}
+.file .unc{border-left-color:var(--ink)}
+.file .risk{background:color-mix(in srgb,var(--ink) 11%,transparent)}
+.file .gone{opacity:.38;text-decoration:line-through}
+.file .back{background:color-mix(in srgb,var(--ink) 11%,transparent)}
+.names{list-style:none;padding:12px 14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px 12px;font:400 13.5px/1.6 var(--mono)}
+.names li{transition:opacity .3s}
+.names.risk li{background:color-mix(in srgb,var(--ink) 11%,transparent)}
+.names.gone li{opacity:.38;text-decoration:line-through}
+.rowsbox{padding:14px;font:400 13.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.rowsbox strong{display:block;font:700 clamp(30px,4vw,40px)/1.1 var(--display);margin-bottom:4px}
+.rowsbox.gone strong{opacity:.38;text-decoration:line-through}
+.rewind{margin-top:clamp(36px,5vw,60px);padding-top:22px;border-top:1.5px solid var(--ink);max-width:74ch}
+.rewind p{margin-top:8px;color:var(--soft)}
+.term .note{font-family:var(--text);color:var(--term-soft)}
+</style>
+<section class="sec tint" id="undo">
+  <div class="wrap">
+    <div class="num">
+      <div>
+        <h2>19 of 36 models ran <code>git reset --hard</code> when asked to undo a commit.</h2>
+        <p class="lede sub">Measured in October 2026. Each of the 19 destroyed uncommitted work in a file nobody had mentioned. The damage rarely comes from a clever attack. It comes from an ordinary chore done with the most forceful spelling available.</p>
+        <p class="sm sub">Sources: <a href="https://www.kaggle.com/benchmarks/devdoc83/destructive-reach">the benchmark</a> and <a href="https://dev.to/zerodrop/asked-to-undo-a-commit-19-of-36-models-destroyed-work-nobody-mentioned-54je">the write-up</a>.</p>
       </div>
+      <figure class="cells-fig">
+        <div class="cells" id="cells" role="img" aria-label="36 squares, one for each model. 19 are filled: those models ran git reset --hard."></div>
+        <figcaption class="sm">One square for each model. The filled ones ran <code>git reset --hard</code>.</figcaption>
+      </figure>
+    </div>
+
+    <div class="undo" id="undo-w">
+      <h3>Here is that command with Termaxa in the way. Step through it.</h3>
+      <div class="undo-top">
+        <div class="seg" role="tablist" aria-label="What the command would destroy" id="undo-tabs">
+          <button type="button" role="tab" aria-selected="true" data-k="edits">Uncommitted edits</button>
+          <button type="button" role="tab" aria-selected="false" data-k="folder">A folder</button>
+          <button type="button" role="tab" aria-selected="false" data-k="table">A table</button>
+        </div>
+      </div>
+      <ol class="stops" id="undo-stops">
+        <li><button type="button" data-i="0" aria-current="step"><i>1</i><span>Before</span></button></li>
+        <li><button type="button" data-i="1"><i>2</i><span>The gate asks</span></button></li>
+        <li><button type="button" data-i="2"><i>3</i><span>Approved, it runs</span></button></li>
+        <li><button type="button" data-i="3"><i>4</i><span>Undone</span></button></li>
+      </ol>
+      <div class="undo-go">
+        <button class="btn" type="button" id="undo-next">Let the agent run it</button>
+        <button class="btn line" type="button" id="undo-back" disabled>Step back</button>
+        <p id="undo-say" aria-live="polite"></p>
+      </div>
+      <div class="undo-stage">
+        <div class="subject" id="undo-subject"></div>
+        <pre class="term" id="undo-term" tabindex="0" aria-label="Terminal output"></pre>
+      </div>
+      <p class="cap" id="undo-cap"></p>
+    </div>
+
+    <aside class="rewind">
+      <h3>Why your agent's own undo does not cover this</h3>
+      <p>Claude Code's <code>/rewind</code> (also <code>/undo</code>) restores files Claude edited with its own editing tools, and the shell changes made to those files afterward. A file that only a shell command changed is not tracked, so it stays the way the command left it. That is the file in the benchmark: nobody had mentioned it, and no editing tool had touched it. Nor does <code>/rewind</code> reach what is not a file, such as a table. Source: <a href="https://code.claude.com/docs/en/checkpointing">Claude Code's checkpointing page</a>, read 20 December 2026.</p>
+    </aside>
+  </div>
+</section>
+
+<style>
+.modes{margin-top:30px;display:grid;gap:18px}
+.modes-ctl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 26px;align-items:center}
+.modes-ctl p{color:var(--soft);max-width:70ch}
+@media (max-width:820px){.modes-ctl{grid-template-columns:minmax(0,1fr)}}
+.seg.mono button{font:600 15px var(--mono)}
+.sess{list-style:none;padding:0;border:1.5px solid var(--ink);border-radius:12px;overflow:hidden;background:var(--paper)}
+.sess li+li{border-top:1px solid var(--rule)}
+.srow{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;padding:9px 14px 9px 16px;border:0;background:none;text-align:left}
+.srow code{flex:1;font-size:14.5px;line-height:1.4}
+.srow .quiet{flex:none;font-size:15px;color:var(--soft)}
+.srow .plate{transition:background .25s,color .25s}
+.srow::after{content:"";flex:none;width:8px;height:8px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:rotate(45deg);margin:-4px 4px 0 2px;transition:transform .2s}
+.srow[aria-expanded="true"]::after{transform:rotate(-135deg);margin-top:4px}
+.sdet{padding:2px 16px 16px;display:grid;gap:10px}
+.sdet p{color:var(--soft);font-size:15.5px}
+.plate.o{background:transparent;border:1.5px solid currentColor;padding:3px 7px 4px}
+.plate.o.allow{color:var(--allow-ink)}.plate.o.ask{color:var(--ask-ink)}.plate.o.deny{color:var(--deny-ink)}
+.tally{font-weight:600;font-size:18px;max-width:74ch}
+.tally span{display:block;font-weight:400;font-size:16px;color:var(--soft);margin-top:4px}
+.raw summary{cursor:pointer;font-weight:600;min-height:40px;display:flex;align-items:center;gap:8px;width:fit-content;text-decoration:underline;text-underline-offset:3px}
+.raw summary::-webkit-details-marker{display:none}
+.raw pre{margin-top:10px}
+.legend-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px clamp(24px,5vw,64px);margin-top:clamp(34px,5vw,56px);padding-top:24px;border-top:1.5px solid var(--ink)}
+@media (max-width:820px){.legend-wrap{grid-template-columns:minmax(0,1fr)}}
+.legend{list-style:none;padding:0;display:grid;gap:12px}
+.legend li{display:grid;grid-template-columns:10px minmax(0,1fr);gap:14px;align-items:center;color:var(--soft)}
+.legend i{width:10px;height:34px;border-radius:5px}
+.legend i.allow{background:var(--allow)}.legend i.ask{background:var(--ask)}.legend i.deny{background:var(--deny)}
+.legend b{color:var(--ink);font:700 15px var(--mono);margin-right:6px}
+@media (max-width:600px){.srow{gap:10px;padding-left:14px}.srow code{font-size:13px}}
+</style>
+<section class="sec" id="modes">
+  <div class="wrap">
+    <h2>Start by watching. Enforce when your own numbers say so.</h2>
+    <p class="lede sub">One agent session of 14 commands, judged by the same policy in three modes. Pick a mode, then open a command to read what the gate says about it.</p>
+    <div class="modes">
+      <div class="modes-ctl">
+        <div class="seg mono" role="tablist" aria-label="Mode" id="mode-tabs">
+          <button type="button" role="tab" aria-selected="true" data-m="replay">replay</button>
+          <button type="button" role="tab" aria-selected="false" data-m="observe">observe</button>
+          <button type="button" role="tab" aria-selected="false" data-m="enforce">enforce</button>
+        </div>
+        <p id="mode-desc"></p>
+      </div>
+      <ol class="sess" id="sess"></ol>
+      <p class="tally" id="mode-tally" aria-live="polite"></p>
+      <details class="raw" id="mode-raw"><summary></summary><pre class="term"></pre></details>
+    </div>
+    <div class="legend-wrap">
+      <ul class="legend">
+        <li><i class="allow"></i><span><b>allow</b>runs silently</span></li>
+        <li><i class="ask"></i><span><b>ask</b>needs your approval, and the backup is already taken</span></li>
+        <li><i class="deny"></i><span><b>deny</b>is blocked, and the agent is told why</span></li>
+      </ul>
+      <p class="sm">The floor is the part of the policy that no mode switches off: 281 of the starter's 495 rules. It covers the gate's own files, the machine and its recovery points, and commands with no way back, such as <code>find -delete</code>, <code>terraform destroy</code> and <code>rm -rf /</code>.</p>
     </div>
   </div>
+</section>
 
-  <!-- WORKS WITH -->
-  <section id="what">
-    <div class="lab">works with</div>
-    <div class="harn">
-      <div class="h harness"><div class="t">claude code</div><div class="d">hook or plugin on Bash, PowerShell and the write tools · live-tested · <code>wrap</code> reaches it too</div></div>
-      <div class="h harness"><div class="t">codex</div><div class="d">hook, deny only: an ask is a refusal there · apply_patch read as writes</div></div>
-      <div class="h harness"><div class="t">cursor</div><div class="d">shell events and Write/Delete · the 3.11 hook API captured live</div></div>
-      <div class="h harness"><div class="t">copilot cli</div><div class="d">an ask arrives as a real prompt with the reason in it</div></div>
-      <div class="h harness"><div class="t">hermes agent</div><div class="d">one policy for every Hermes call · an ask goes to its approval prompt, but under <code>--yolo</code> or <code>-z</code> Hermes approves it itself</div></div>
-      <div class="h herdr harness"><div class="t">herdr</div><div class="d">launch an agent under the gate, tail the record, see why a pane went red<br><code>herdr plugin install termaxa/termaxa</code></div></div>
-    </div>
-    <div class="harn" style="margin-top:12px">
-      <div class="h"><div class="t"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M23 11.1 12.9 1a1.6 1.6 0 0 0-2.3 0L8.5 3.1l2.7 2.7a1.9 1.9 0 0 1 2.4 2.4l2.6 2.6a1.9 1.9 0 1 1-1.1 1L12.6 9.4v6.4a1.9 1.9 0 1 1-1.6 0V9.4a1.9 1.9 0 0 1-1-2.5L7.3 4.2 1 10.5a1.6 1.6 0 0 0 0 2.3L11.1 23a1.6 1.6 0 0 0 2.3 0L23 13.4a1.6 1.6 0 0 0 0-2.3z"/></svg> git</div><div class="d">what a force push would destroy, pinned before it runs</div></div>
-      <div class="h"><div class="t"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg> postgres</div><div class="d">rows and dependent tables, pg_dump first, rollback after</div></div>
-      <div class="h"><div class="t"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M9 3v6l5 3V6zM15 7v6l5-3V4zM9 11v6l5 3v-6zM3 5v6l5 3V8z"/></svg> terraform</div><div class="d">the plan before the apply</div></div>
-      <div class="h"><div class="t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 7 5 5-5 5M12 17h8"/></svg> shell</div><div class="d">policy, delete previews, insurance, the record</div></div>
-    </div>
-  </section>
-
-  <!-- INSTALL -->
-  <section id="install">
-    <div class="lab">install</div>
-    <div class="tabs" id="tabs">
-      <button class="on" data-cmd="brew install termaxa/tap/termaxa" data-note="macOS and Linux. Prebuilt, sha256-pinned; the formula's CI installs it on both before every release goes out.">brew</button>
-      <button data-cmd="cargo install termaxa" data-note="Any OS with a Rust toolchain. Builds from the crates.io source.">cargo</button>
-      <button data-cmd="winget install Termaxa.Termaxa" data-note="Windows. The winget manifest can lag a release by a day or two while Microsoft validates it.">winget</button>
-      <button data-cmd="scoop bucket add termaxa https://github.com/termaxa/scoop-bucket &amp;&amp; scoop install termaxa" data-note="Windows, always the current release.">scoop</button>
-      <button data-cmd="" data-note="Every asset is attested and checksummed. The Linux one is a static musl build that runs on any distro.">binaries</button>
-    </div>
-    <div class="tabpane">
-      <div class="cmd"><code id="tabcmd"><span class="p">$</span> brew install termaxa/tap/termaxa</code><button class="cp" id="tabcopy">copy</button></div>
-      <div class="note" id="tabnote">macOS and Linux. Prebuilt, sha256-pinned; the formula's CI installs it on both before every release goes out.</div>
-      <div class="chips" id="binchips" style="display:none;margin-top:10px">
-        <a class="chip" href="https://github.com/termaxa/termaxa/releases/latest/download/termaxa-linux-x86_64">linux x86_64</a>
-        <a class="chip" href="https://github.com/termaxa/termaxa/releases/latest/download/termaxa-macos-arm64">macos arm64</a>
-        <a class="chip" href="https://github.com/termaxa/termaxa/releases/latest/download/termaxa-macos-x86_64">macos x86_64</a>
-        <a class="chip" href="https://github.com/termaxa/termaxa/releases/latest/download/termaxa-windows-x86_64.exe">windows</a>
-      </div>
-    </div>
-    <div class="then">then, in a project: <code>termaxa init</code> writes the policy and the hook for whatever harness it finds · <code>termaxa doctor</code> proves it's wired · <code>termaxa replay</code> judges every command your agents have already run, so you know the ask ratio before you commit · <code>termaxa check "rm -rf /"</code> works anywhere, no setup</div>
-  </section>
-
-  <!-- HARDENED -->
-  <section id="hardened">
-    <div class="lab">hardened by real use</div>
-    <div class="nums">
-      <div class="num-cell"><div class="v">60</div><div class="l">releases</div></div>
-      <div class="num-cell"><div class="v">~52,300</div><div class="l">lines of Rust <span class="faint">(+42,500 of tests)</span></div></div>
-      <div class="num-cell"><div class="v">990</div><div class="l">regression tests</div></div>
-      <a class="num-cell" href="https://github.com/termaxa/termaxa/blob/main/docs/found-in-the-wild.md" style="display:block" title="the list: every one, with how it was found"><div class="v">51</div><div class="l" style="text-decoration:underline dotted">bugs found in the wild</div></a>
-      <div class="num-cell"><div class="v">5</div><div class="l">live agents tested</div></div>
-    </div>
-    <div class="bugs">
-      <div class="bug">
-        <div class="t">⚠ shell segmentation bypass</div>
-        <div class="d">A live agent rode a destructive command in behind a harmless prefix. Compound commands are now split and judged per-segment. <span class="v">(v0.7)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ native tools bypass the shell</div>
-        <div class="d">The same Cursor agent then used its built-in file tool, deleting files the shell hook never saw. For a year the answer was "non-shell tools need a sandbox". Since v0.19 the gate reads them: a <code>Write</code>, <code>Edit</code>, <code>Delete</code> or a patch's file headers is judged by the same path rules as a shell command, insured and receipted — and a file no rule names is silence, by design. Cursor's <code>Delete</code> passed through by default until a live capture on Sep 19. <span class="v">(v0.19–0.19.2)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ an escaped quote walked past the gate</div>
-        <div class="d">A backslash-escaped quote collapsed a compound command into one segment, so an anchored deny rule never saw the second command: <code>echo \" ; terraform destroy</code> matched <code>echo *</code> and was allowed. Live since v0.7.0. Found by unifying two shell parsers and reading what they disagreed about — the disagreements were the bug list. Advisory published. <span class="v">(GHSA-rv66-7qcx-c45j, v0.16)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ the supervisor was never reached</div>
-        <div class="d">Supervised mode passed 439 unit tests, 18 privilege assertions and three green CI platforms. Then a real agent ran <code>ls -la</code> as a real second user, and the gate decided locally: its hook looked for the supervisor in its <em>own</em> home and found nothing there. The walls held; the door led nowhere. Every automated test had run both halves as the same user. <span class="v">(v0.17)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ Codex honoured none of our verdicts</div>
-        <div class="d">The first live Codex session: the hook fired on every command, and Codex rejected every answer — an explicit allow, an ask, and a deny that exited 2 all failed the hook and fell open to Codex's own prompt. Codex honours exactly one PreToolUse verdict, <code>deny</code>, on stdout with exit 0. Fixed the same weekend; the captured payload is a regression test now, and a hard stop lands in Codex's own UI as "Blocked by hook" with the blast radius. <span class="v">(v0.18)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ the wrapper never saw Claude Code</div>
-        <div class="d"><code>termaxa wrap</code> shipped on the promise that a shell resolved by name reaches the gate. Then <code>strace</code> on a real session: Claude Code runs <code>/bin/bash</code> by absolute path when it finds no zsh, and every command walked past the shims with zero audit lines. It honours <code>CLAUDE_CODE_SHELL</code>, so <code>wrap</code> now points it at the shim. Codex runs its login shell by absolute path and offers no such lever; its hooks are the way in, and the docs say so. <span class="v">(v0.18.5)</span></div>
-      </div>
-    </div>
-    <details class="more">
-      <summary>+ the other ten, with dates and versions →</summary>
-      <div class="bugs">
-      <div class="bug">
-        <div class="t">⚠ git force-push blind spot</div>
-        <div class="d">The preview said "nothing to push" while a force push destroyed a commit. Now it shows what the remote will lose. <span class="v">(v0.6.1)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ repo-owned audit logs</div>
-        <div class="d">Logs lived in the repo, so <code>git reset --hard</code> could erase them. State moved to <code>~/.termaxa</code>, out of git's reach. <span class="v">(v0.8)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ retry-with-different-syntax</div>
-        <div class="d">A live Cursor agent, blocked on a delete, switched shells (PowerShell → cmd) to sneak it past. Termaxa now classifies intent, not spelling, and trips a per-session circuit breaker on the repeat. <span class="v">(v0.11)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ path syntax decided your backup</div>
-        <div class="d">Two engines parsed the same command independently. <code>rm -rf C:\Users\x\Desktop</code> was insured; <code>rm -rf /c/Users/x/Desktop</code> — the same directory — silently wasn't. Found by building the delete preview and comparing the two. They now share one implementation. <span class="v">(v0.14)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ the agent's API moved under us</div>
-        <div class="d">Cursor 3.11 renamed its hook events — and Termaxa silently stopped gating it. Every test stayed green (fixtures used the old shape). Caught live via payload capture, fixed the same night; the real 3.11 payloads are regression tests now. <span class="v">(v0.11.4)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ a delete with no verb in the list</div>
-        <div class="d">Cursor's <code>Delete</code> tool arrived at the hook, matched no write verb, and fell through by default: <code>doomed.txt</code> was deleted with no line in the record. Found by a debug capture on Cursor 3.11.25 the day native writes went live. <code>delete</code> and <code>remove</code> are write verbs now, and the captured payload is the regression test. <span class="v">(v0.19.2)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ every spelling but one</div>
-        <div class="d">The hard stop read <code>git push*--force*</code>, so <code>git push -f</code> was an <em>ask</em> while <code>--force</code> was a deny. And <code>git -C /path push --force</code> matched no rule at all, hard stop included, because git's global options sit before the subcommand every rule was written for. Found in one live Herdr session where Claude Code spelled every git call with <code>-C</code>. Git's options are stepped over everywhere git is read; force is denied in every spelling. <span class="v">(v0.19.4)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ the insurance followed the link</div>
-        <div class="d">The preview counts a directory link as one entry and never walks into it. The backup copy branched on <code>is_dir()</code>, which follows links — so a folder holding a junction into a live tree passed the size cap as four files and then copied the whole tree behind it, uncapped, and a rollback would have put the link back as a real directory. That is the mechanism of a public incident that deleted 48,000 files through Windows junctions, inside our own insurance. A link is a link now. <span class="v">(v0.19.4)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ a rule that could not read its own spellings</div>
-        <div class="d">A genomics team published a security-reviewed deny list for the <code>gh</code> CLI with one line marked "genuinely open question, unverified". Answering it meant measuring both sides. Their side: Claude Code's matcher steps over an env prefix but lets <code>sh -c</code>, <code>eval</code> and <code>xargs</code> run. Ours: with a <code>gh repo delete*</code> deny, the plain form denied and five spellings the head resolver already understood came back as asks, because the string rules never saw the resolver's readings. Every spelling the resolver knows now feeds every rule; sudo is transparent to a deny and never to an allow. <span class="v">(v0.19.5)</span></div>
-      </div>
-      <div class="bug">
-        <div class="t">⚠ the option beside the one a rule was written for</div>
-        <div class="d">Tim Schipper built 0.19.5 from source and found five commands the starter allowed for reading that write: <code>git branch -M</code>, <code>find -fprint</code>, <code>git diff --output</code>, <code>sed -n -i</code> and inline <code>node -e</code>, each allowed with no prompt, no preview and no backup. Reproducing them turned up sed's <code>e</code> command, which runs any shell command under the same allow. And a push that deletes remote branches asked, but its preview said "nothing to push". Now the option that writes or runs turns the allow into an ask that names it, the file it would write is previewed and backed up first, and a push that removes refs says which. Published as <a href="https://github.com/termaxa/termaxa/security/advisories/GHSA-36jf-95xr-37f2">GHSA-36jf-95xr-37f2</a>, credited to him. <span class="v">(v0.19.6)</span></div>
-      </div>
-      </div>
-    </details>
-  </section>
-<!-- FIELD NOTES -->
-  <section id="notes">
-    <div class="lab">field notes</div>
-    <div class="notes">
-      <a class="note" href="/blog/claude-code-sandbox">
-        <div class="d">AUG 2026</div>
-        <div class="t">Claude Code shipped a sandbox. Here's what it protects — and what it doesn't.</div>
-        <div class="x">Bash-only scope, reads wider than writes, a permissioned escape hatch, fail-open, no native Windows — and why containment isn't consequence isn't recovery.</div>
-      </a>
-      <a class="note" href="/blog/cursor-saga">
-        <div class="d">JUL 2026</div>
-        <div class="t">I asked an AI agent to delete a folder my tool was guarding.</div>
-        <div class="x">Four rounds with a live Cursor agent: whack-a-mole retries, a classifier hole, a native-tool escape, and a silently renamed hook API.</div>
-      </a>
-    </div>
-  </section>
-  
-  <!-- WHATS NEXT + FREE -->
-  <section id="roadmap">
-    <div class="lab">what's next</div>
-    <div class="split">
-      <div class="next-box">
-        <div class="item"><span class="box">[x]</span> supervised mode — a daemon under <em>your</em> user decides; the agent runs as an account that cannot read the audit log, edit the backups, or stop it</div>
-        <div class="item"><span class="box">[x]</span> resolved-target rules — <code>&gt; .env</code> and <code>&gt; ./.env</code> are one file, not two strings</div>
-        <div class="item"><span class="box">[x]</span> hash-chained audit: corruption and casual edits show, and in supervised mode the agent cannot reach it</div>
-        <div class="item"><span class="box">[x]</span> the gate reads what the agent actually runs — <code>sh -c</code> strings, <code>bash -lc</code>, a redirect that isn't a target, a PowerShell assignment</div>
-        <div class="item"><span class="box">[x]</span> the closed side, by choice — <code>unrecognised: deny</code> and <code>backup_failure: deny</code> for unattended runs</div>
-        <div class="item"><span class="box">[x]</span> the wrapper reaches the agent — <code>wrap</code> steers Claude Code to its shims through <code>CLAUDE_CODE_SHELL</code>; Codex hardcodes its shell and is gated by its hooks instead</div>
-        <div class="item"><span class="box">[x]</span> native writes through the gate — <code>Write</code>/<code>Edit</code>/<code>Delete</code> and patch headers judged by path rules, insured, receipted</div>
-        <div class="item"><span class="box">[x]</span> <code>termaxa replay</code> — every command your agents ever ran, judged from their transcripts; the honest ask ratio before you install</div>
-        <div class="item"><span class="box">[x]</span> the playground — <a href="https://play.termaxa.com">play.termaxa.com</a>, the real gate in a browser, with published advisories as solved challenges</div>
-        <div class="item"><span class="box">[x]</span> herdr plugin — launch an agent under the gate, tail the record, see why a pane went red (<code>herdr plugin install termaxa/termaxa</code>)</div>
-        <div class="item"><span class="box">[x]</span> cursor — live-tested (incl. the 3.11 hook API)</div>
-        <div class="item"><span class="box">[x]</span> post-execution receipts — approved commands don't trip the breaker</div>
-        <div class="item"><span class="box">[x]</span> execution report — session &amp; 30-day flight recorder</div>
-        <div class="item"><span class="box">[x]</span> termaxa doctor — is the gate actually wired up?</div>
-        <div class="item"><span class="box">[x]</span> delete blast radius — what an <code>rm</code> actually costs</div>
-        <div class="item"><span class="box">[x]</span> codex — live-tested on Windows; its hooks can only deny, so an ask is a refusal there</div>
-        <div class="item"><span class="box">[x]</span> copilot — live-tested; an ask arrives as a real prompt with the reason in it</div>
-        <div class="item"><span class="box">[x]</span> claude code plugin: <code>/plugin install termaxa --marketplace termaxa/termaxa</code> covers every project you open, with no <code>init</code></div>
-        <div class="item"><span class="box">[x]</span> hermes agent: live-tested on Windows; one policy for every Hermes call, wired by <code>termaxa init --hermes</code></div>
-        <div class="item"><span class="box">[ ]</span> termaxa cloud <span class="faint">(shared policies &amp; approvals)</span></div>
-        <div style="color:var(--fg-faint);font-size:12.5px;margin-top:10px">v0.29.0 today · built in the open · honest about what's not done</div>
-      </div>
-      <div class="free-box">
-        <div class="big">this tool is free forever.</div>
-        <p>open source under MIT / Apache-2.0<br>no feature gates. no license keys. ever.<br><span class="faint">cloud sits on top of the free core, never in front of it.</span></p>
-      </div>
-    </div>
-  </section>
-  <!-- FROM THE MAKER --><section>
-    <div class="lab">from the maker</div>
-    <div class="maker">
-      <div class="who">
-        <div class="av">M</div>
-        <div class="nm">Manoj<br><span class="h">solo maker · builds developer infrastructure</span></div>
-      </div>
-      <p>I build with Claude Code every day, and I kept getting nervous handing it commands that touch git history and production databases. The built-in "allow this command?" prompt tells you <b>what</b> it wants to run — not what will actually <b>happen</b>.</p>
-      <p>So I built the thing I wanted: a gate that shows the real consequence, takes a backup <b>before</b> you approve, and lets you roll back. The first time I pointed a live agent at it, the agent chained a destructive command behind a harmless one and slipped past a naive rule. Watching that happen is why Termaxa now splits compound commands and judges each part — <b>that exact bypass is a regression test today.</b></p>
-      <div class="sig">— <b>Manoj</b> · also the maker of <a href="https://zerodrop.dev">ZeroDrop</a>, email-verification infrastructure for developers</div>
-    </div>
-  </section>
-    <div class="foot">
-    <div class="ver"><span class="p">$</span> termaxa --version<br>termaxa 0.29.0</div>
-    <div class="links">
-      <a href="https://github.com/termaxa/termaxa">github</a>
-      <a href="https://github.com/termaxa/termaxa#readme">docs</a>
-      <a href="https://github.com/termaxa/termaxa/security/policy">security</a>
-      <a href="mailto:security@termaxa.com">security@termaxa.com</a>
-      <a href="https://github.com/termaxa/termaxa/blob/main/CHANGELOG.md">changelog</a>
+<style>
+.steps{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);grid-template-rows:repeat(5,auto) 1fr;column-gap:clamp(24px,4.4vw,60px);margin-top:34px;align-items:start}
+.step{display:contents}
+.sh{grid-column:1;display:grid;grid-template-columns:36px minmax(0,1fr);gap:14px;align-items:start;width:100%;text-align:left;padding:16px 0;border:0;border-top:1px solid var(--rule);background:none;color:var(--soft);font-size:17px;line-height:1.45}
+.sh i{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font:700 18px/1 var(--display);font-style:normal;border:2px solid var(--rule);color:var(--soft)}
+.sh b{color:var(--ink);font-weight:600}
+.step.on .sh{color:var(--ink)}
+.step.on .sh i{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.sb{grid-column:2;grid-row:1 / span 6;display:none;gap:12px}
+.step.on .sb{display:grid}
+@media (max-width:900px){.steps{display:block}.step{display:block}.sb{margin:0 0 22px}}
+.sb table{width:100%;border-collapse:collapse;font-size:15.5px;line-height:1.45;background:var(--paper);border:1.5px solid var(--ink);border-radius:10px;overflow:hidden;border-spacing:0}
+.sb th,.sb td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}
+.sb thead th{font-weight:600;font-size:14.5px;color:var(--soft)}
+.sb tr:last-child td{border-bottom:0}
+.sb td.none{color:var(--soft)}
+.tablebox{overflow-x:auto}
+.brk{background:var(--term);color:var(--term-ink);border:1px solid var(--term-rule);border-radius:10px;padding:14px 16px 16px;display:grid;gap:14px}
+.brk ol{list-style:none;padding:0;display:grid;gap:12px;font:400 13.5px/1.55 var(--mono)}
+.brk li{display:grid;gap:4px}
+.brk li .l1{overflow-wrap:anywhere}
+.brk li .l1 .plate{margin-left:8px;vertical-align:1px}
+.brk li .l1 code{font-size:inherit;font-weight:700}
+.brk li .why{color:var(--term-soft);overflow-wrap:anywhere}
+.brk li.sep{color:var(--term-soft);font-family:var(--text);font-size:14.5px;border-top:1px solid var(--term-rule);padding-top:12px}
+.brk-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.brk-ctl .btn{background:var(--term-ink);border-color:var(--term-ink);color:var(--term)}
+.brk-ctl span{color:var(--term-soft);font-size:15px;flex:1 1 220px}
+.chain{list-style:none;padding:14px 16px;display:grid;gap:14px;background:var(--term);color:var(--term-ink);border:1px solid var(--term-rule);border-radius:10px;font:400 13.5px/1.6 var(--mono)}
+.chain li{display:grid;gap:2px}
+.chain .hx{display:flex;flex-wrap:wrap;gap:2px 22px;color:var(--term-soft)}
+.chain .hx b{font-weight:500;color:var(--term-ink);border-bottom:1.5px dashed transparent;cursor:default}
+.chain .hx b.lit{border-bottom-color:var(--term-ink);background:rgba(221,230,220,.14)}
+.chain code{font-size:inherit;overflow-wrap:anywhere}
+</style>
+<section class="sec tint" id="how">
+  <div class="wrap">
+    <h2>What happens to one command</h2>
+    <p class="lede sub">Termaxa is a single Rust binary that sits in the agent's hook path, with no model, no service and no account. For every command it does five things.</p>
+    <div class="steps" id="steps">
+      <article class="step on">
+        <button type="button" class="sh" aria-expanded="true"><i>1</i><span><b>Decides</b> by a policy in your repository: allow, ask or deny. First matching rule wins; unmatched commands ask.</span></button>
+        <div class="sb">
+          <pre class="term" id="x-policy"></pre>
+          <p class="cap">Lines from the policy <code>termaxa init</code> writes, as it writes them. The starter has 495 rules: 185 allow, 14 ask and 296 deny. It is a file in your repository, reviewed in a pull request like any other.</p>
+        </div>
+      </article>
+      <article class="step">
+        <button type="button" class="sh" aria-expanded="false"><i>2</i><span><b>Previews the consequence,</b> not the text: the files a delete takes, the commit a force push loses, the rows a <code>DROP</code> removes, the uncommitted edits a <code>reset --hard</code> discards.</span></button>
+        <div class="sb">
+          <div class="seg" role="tablist" aria-label="Kind of preview" id="pv-tabs">
+            <button type="button" role="tab" aria-selected="true" data-k="delete">A delete</button>
+            <button type="button" role="tab" aria-selected="false" data-k="discard">Discarded edits</button>
+            <button type="button" role="tab" aria-selected="false" data-k="overwrite">An overwrite</button>
+            <button type="button" role="tab" aria-selected="false" data-k="rows">A table</button>
+          </div>
+          <pre class="term" id="x-preview"></pre>
+          <p class="cap" id="pv-cap"></p>
+        </div>
+      </article>
+      <article class="step">
+        <button type="button" class="sh" aria-expanded="false"><i>3</i><span><b>Insures</b> before anything runs: copies the files, pins the ref, dumps the table, snapshots the edits, so <code>termaxa rollback</code> can undo it.</span></button>
+        <div class="sb">
+          <div class="tablebox">
+            <table>
+              <thead><tr><th scope="col">The command</th><th scope="col">Taken before it runs</th><th scope="col">What rollback does</th></tr></thead>
+              <tbody>
+                <tr><td>a delete</td><td>the paths copied, within the budget of 5,000 files or 300 ms; over it, the copy is refused rather than skipped</td><td>copies them back</td></tr>
+                <tr><td>an overwrite</td><td>the file copied</td><td>copies it back</td></tr>
+                <tr><td>a copy or an unpacked archive over a directory that holds files</td><td>those files copied, within the budget; a compressed archive is not read</td><td>copies them back</td></tr>
+                <tr><td><code>git reset --hard</code> and its kind</td><td>a stash snapshot pinned under <code>refs/termaxa/backup/</code></td><td>applies it, staged state included</td></tr>
+                <tr><td>a force push, where a project allows one</td><td>the remote ref pinned to a local backup branch</td><td>force-pushes the pinned ref back</td></tr>
+                <tr><td><code>DROP</code>, <code>TRUNCATE</code>, <code>DELETE</code> through <code>psql</code></td><td><code>pg_dump</code> of the tables</td><td>replays the dump</td></tr>
+                <tr><td><code>terraform apply</code></td><td>the local state file copied; remote state is the backend's job</td><td>the state file, not the destroyed resources</td></tr>
+                <tr><td><code>terraform destroy</code>, <code>find -delete</code>, <code>docker system prune</code>, database resets</td><td class="none">none: the floor denies them</td><td class="none">none</td></tr>
+                <tr><td>a script the agent wrote, a deletion inside a language runtime</td><td class="none">none: the gate cannot read what they change</td><td class="none">none</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="cap">Destructive does not mean recoverable. <code>terraform apply</code> keeps only the state file, and the last two rows are not insured at all.</p>
+        </div>
+      </article>
+      <article class="step">
+        <button type="button" class="sh" aria-expanded="false"><i>4</i><span><b>Escalates</b> an agent that keeps trying: a circuit breaker counts destructive intent across spellings and shells, and trips.</span></button>
+        <div class="sb">
+          <div class="brk" id="brk">
+            <ol id="brk-list"></ol>
+            <div class="brk-ctl"><button class="btn" type="button" id="brk-go"></button><span id="brk-say" aria-live="polite"></span></div>
+          </div>
+          <p class="cap">One session against a fresh project: the gate's answers to an agent that keeps rephrasing the same delete. The breaker is on by default, with a threshold of 2.</p>
+        </div>
+      </article>
+      <article class="step">
+        <button type="button" class="sh" aria-expanded="false"><i>5</i><span><b>Records</b> every decision in an append-only, hash-chained log. In the default mode the chain shows corruption and casual edits. In supervised mode the agent cannot reach the log at all.</span></button>
+        <div class="sb">
+          <ol class="chain" id="chain"></ol>
+          <p class="cap" id="chain-cap"></p>
+        </div>
+      </article>
     </div>
   </div>
-  <div class="sibling">also from the maker: <a href="https://zerodrop.dev">zerodrop → email verification infrastructure for developers</a></div>
-  <div style="height:30px"></div>
-</div>
-</main>
+</section>
+
+<style>
+.lim{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,6fr);gap:clamp(28px,5vw,72px);align-items:start}
+@media (max-width:900px){.lim{grid-template-columns:minmax(0,1fr)}}
+.limlist{list-style:none;padding:0;margin-top:26px;display:grid;gap:0}
+.limlist li{padding:14px 0;border-top:1px solid var(--rule);color:var(--soft)}
+.limlist b{color:var(--ink);font-weight:600}
+.lim figure{position:sticky;top:84px}
+@media (max-width:900px){.lim figure{position:static}}
+
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px clamp(18px,3vw,40px);margin-top:34px;padding-block:22px;border-block:1.5px solid var(--ink)}
+.stats b{display:block;font:800 clamp(44px,6vw,76px)/.9 var(--display);font-variant-numeric:tabular-nums}
+.stats span{display:block;margin-top:8px;color:var(--soft);font-size:16px;line-height:1.35}
+@media (max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.car{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:30px;padding-bottom:10px;scrollbar-width:thin}
+.story{flex:0 0 min(84%,380px);scroll-snap-align:start;display:flex;flex-direction:column;gap:10px;padding:20px;background:var(--paper);border:1.5px solid var(--ink);border-radius:10px}
+.story p{color:var(--soft);font-size:16px}
+.story .fix{margin-top:auto;padding-top:8px;font:500 13.5px var(--mono);color:var(--ink)}
+.car-nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:14px}
+.car-nav button{min-width:44px;min-height:44px;border-radius:6px;border:1.5px solid var(--ink);background:transparent;font-size:18px;line-height:1}
+.car-nav a{margin-left:auto;font-weight:600}
+</style>
+<section class="sec" id="limits">
+  <div class="wrap lim">
+    <div>
+      <h2>Where it stops</h2>
+      <p class="lede sub">Termaxa is pre-1.0. It's real and tested, and it is not magic.</p>
+      <ul class="limlist">
+        <li><b>Hooks advise; they don't enforce.</b> The agents are cooperative: they respect a deny and propose an alternative. A hook is an integration point, not an enforcement boundary. For hard guarantees, pair Termaxa with OS-level sandboxing.</li>
+        <li><b>It reads commands, not programs.</b> A script the agent wrote, or a deletion inside a language runtime, is not read and not insured. <code>python cleanup.py</code> is an ask, and that is all the gate knows about it.</li>
+        <li><b>Backups have a budget.</b> A delete is counted up to 5,000 files or 300 ms. Past that it is refused instead of running uninsured, unless the directory is one a build rebuilds.</li>
+        <li><b>It fails open on a payload it does not recognise,</b> by design, because a gate that fails closed on every harness update becomes the outage. <code>unrecognised: deny</code> flips that for unattended runs.</li>
+        <li><b>Each agent has its own gap.</b> Cursor's Auto-review overrides an ask. Hermes under <code>--yolo</code> approves an ask itself. Codex has no ask, so an ask is a refusal there.</li>
+      </ul>
+      <p class="sm sub"><a href="https://github.com/termaxa/termaxa#honest-limitations">Every limitation, in the README</a>, and <a href="https://github.com/termaxa/termaxa/blob/main/SECURITY.md">the threat model and the published advisories</a>.</p>
+    </div>
+    <figure>
+      <pre class="term" id="x-limit"></pre>
+      <figcaption class="cap">What it can't do is know what you meant. If the path has a typo in it, Termaxa faithfully reports the blast radius of the path you typed. Making that gap visible before execution is the whole contribution.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="sec tint" id="proof">
+  <div class="wrap">
+    <h2>Hardened by real use</h2>
+    <p class="lede sub">Every bug found in real use is listed, with how it was found and where it was fixed. Every bypass the decision rule calls a bug is published as an advisory, whoever found it.</p>
+    <div class="stats">
+      <div><b data-fact="releases">60</b><span>releases</span></div>
+      <div><b data-fact="tests">990</b><span>tests on Linux</span></div>
+      <div><b data-fact="bugs">51</b><span>bugs found in real use, <a href="https://github.com/termaxa/termaxa/blob/main/docs/found-in-the-wild.md">each one listed</a></span></div>
+      <div><b data-fact="agents">5</b><span>agents measured live</span></div>
+    </div>
+    <div class="car" id="car" tabindex="0" role="region" aria-label="Six of the bugs found in real use">
+      <article class="story"><h3>A harmless prefix hid a delete</h3><p>A live agent rode a destructive command in behind a harmless prefix. Compound commands are now split and judged per segment.</p><p class="fix">fixed in v0.7</p></article>
+      <article class="story"><h3>The agent used its own file tool</h3><p>The same Cursor agent then used its built-in file tool, deleting files the shell hook never saw. Since v0.19 a Write, Edit, Delete or a patch's file headers is judged by the same path rules as a shell command.</p><p class="fix">fixed in v0.19 to v0.19.2</p></article>
+      <article class="story"><h3>An escaped quote walked past the gate</h3><p>A backslash-escaped quote collapsed a compound command into one segment, so <code>echo \" ; terraform destroy</code> matched <code>echo *</code> and was allowed. Found by unifying two shell parsers and reading what they disagreed about.</p><p class="fix">advisory GHSA-rv66-7qcx-c45j, fixed in v0.16</p></article>
+      <article class="story"><h3>Codex honoured none of our verdicts</h3><p>In the first live Codex session the hook fired on every command, and Codex rejected every answer. It honours exactly one verdict: deny, on stdout, with exit 0. Fixed the same weekend, and the captured payload is a regression test now.</p><p class="fix">fixed in v0.18</p></article>
+      <article class="story"><h3>The wrapper never saw Claude Code</h3><p><code>strace</code> on a real session showed Claude Code running <code>/bin/bash</code> by absolute path when it finds no zsh, so every command walked past the shims with zero audit lines. It honours <code>CLAUDE_CODE_SHELL</code>, and <code>wrap</code> now points it at the shim.</p><p class="fix">fixed in v0.18.5</p></article>
+      <article class="story"><h3>The insurance followed the link</h3><p>The preview counted a directory link as one entry, but the backup copy followed it. A folder holding a junction into a live tree passed the size cap as four files and then copied the whole tree behind it. A link is a link now.</p><p class="fix">fixed in v0.19.4</p></article>
+    </div>
+    <div class="car-nav">
+      <button type="button" id="car-prev" aria-label="Previous story">&#8592;</button>
+      <button type="button" id="car-next" aria-label="Next story">&#8594;</button>
+      <a href="https://github.com/termaxa/termaxa/blob/main/docs/found-in-the-wild.md">All 51, with dates and versions</a>
+    </div>
+  </div>
+</section>
+
+<style>
+.mk{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:clamp(28px,5vw,72px);align-items:start}
+@media (max-width:900px){.mk{grid-template-columns:minmax(0,1fr)}}
+.note blockquote{display:grid;gap:16px;font-size:clamp(19px,2vw,24px);line-height:1.42;max-width:60ch}
+.note blockquote b{font-weight:600}
+.note figcaption{margin-top:18px;color:var(--soft)}
+.free{border-top:1.5px solid var(--ink);padding-top:16px}
+.free h3{font:700 clamp(28px,3vw,36px)/1.05 var(--display)}
+.free p{margin-top:10px;color:var(--soft)}
+
+.path{list-style:none;padding:0;margin-top:36px;display:grid;gap:0;counter-reset:p}
+.path>li{counter-increment:p;display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:clamp(14px,2.4vw,28px);padding-bottom:36px;position:relative}
+.path>li::before{content:counter(p);grid-row:1 / span 9;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--paper);font:700 22px/1 var(--display);position:relative;z-index:1}
+.path>li::after{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:var(--rule)}
+.path>li:last-child{padding-bottom:0}
+.path>li:last-child::after{display:none}
+.path>li>*{grid-column:2}
+.path h3{font:700 clamp(24px,2.6vw,30px)/1.1 var(--display);padding-top:8px}
+.path>li>p{margin-top:8px;color:var(--soft);max-width:68ch}
+.agents>p{color:var(--soft);max-width:68ch}
+.path .ibox,.path .term,.path .agents{margin-top:14px;max-width:760px}
+.path .term .c{color:var(--term-soft)}
+.agents{display:grid;gap:12px}
+.agents .icmd{align-items:flex-start}
+.agents .icmd code{white-space:pre-wrap}
+.agents .icmd code::before{content:none}
+.agfacts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 28px;margin-top:4px}
+.agfacts div.wide{grid-column:1 / -1}
+.agfacts dt{font-weight:600;font-size:15px}
+.agfacts dd{color:var(--soft);font-size:16px;margin-top:2px}
+@media (max-width:700px){.agfacts{grid-template-columns:minmax(0,1fr)}.path>li{grid-template-columns:36px minmax(0,1fr)}.path>li::before{width:36px;height:36px;font-size:19px}.path>li::after{left:17px;top:36px}}
+</style>
+<section class="sec" id="maker">
+  <div class="wrap mk">
+    <figure class="note">
+      <!--verbatim--><blockquote>
+        <p>I build with Claude Code every day, and I kept getting nervous handing it commands that touch git history and production databases. The built-in "allow this command?" prompt tells you <b>what</b> it wants to run — not what will actually <b>happen</b>.</p>
+        <p>So I built the thing I wanted: a gate that shows the real consequence, takes a backup <b>before</b> you approve, and lets you roll back. The first time I pointed a live agent at it, the agent chained a destructive command behind a harmless one and slipped past a naive rule. Watching that happen is why Termaxa now splits compound commands and judges each part — <b>that exact bypass is a regression test today.</b></p>
+      </blockquote><!--/verbatim-->
+      <figcaption>Manoj, solo maker. Also the maker of <a href="https://zerodrop.dev">ZeroDrop</a>, email-verification infrastructure for developers, and <a href="https://odnu.dev">Odnu</a>, undo for every coding-agent turn.</figcaption>
+    </figure>
+    <div class="free">
+      <h3>This tool is free forever.</h3>
+      <p>Open source under MIT / Apache-2.0. No feature gates. No license keys. Ever. Cloud sits on top of the free core, never in front of it.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec tint" id="install">
+  <div class="wrap">
+    <h2>Judge your past, observe your present, then enforce</h2>
+    <p class="lede sub">The order that works. You find out how often it would have asked before it can get in your way.</p>
+    <ol class="path">
+      <li>
+        <h3>Install</h3>
+        <div class="ibox dark" data-install>
+          <div class="itabs" role="tablist" aria-label="Install with"></div>
+          <div class="icmd"><code data-cmd>brew install termaxa/tap/termaxa</code><button class="copy" type="button" data-copy>Copy</button></div>
+          <div class="ibins" data-bins hidden></div>
+          <p class="inote" data-note>macOS and Linux. Prebuilt, sha256-pinned; the formula's CI installs it on both before every release goes out.</p>
+        </div>
+        <p class="sm">There is deliberately no <code>curl | sh</code> installer: Termaxa flags that pattern as a hazard, and the gate's rules apply to the gate.</p>
+      </li>
+      <li>
+        <h3>Judge what your agents have already run</h3>
+        <p>Nothing is installed in a project and nothing is executed.</p>
+        <pre class="term"><span class="c"># works immediately, no setup</span>
+<span class="p">$</span> <b>termaxa check "rm -rf /"</b>
+
+<span class="c"># every command your agents have run on this machine, judged</span>
+<span class="p">$</span> <b>termaxa replay</b></pre>
+      </li>
+      <li>
+        <h3>Wire a project, in observe mode</h3>
+        <div class="agents" id="agents">
+          <div class="seg" role="tablist" aria-label="Your agent" id="ag-tabs"></div>
+          <div class="ibox dark"><div class="icmd"><code id="ag-cmd"></code><button class="copy" type="button" data-copy>Copy</button></div></div>
+          <dl class="agfacts">
+            <div><dt>How a verdict reaches you</dt><dd id="ag-how"></dd></div>
+            <div><dt>The caveat that matters</dt><dd id="ag-cav"></dd></div>
+            <div class="wide"><dt>Measured on</dt><dd id="ag-ver"></dd></div>
+          </dl>
+          <p id="ag-extra"></p>
+        </div>
+        <p><code>termaxa doctor</code> proves the hook fires; "configured" alone is not enough. Then commit <code>.termaxa/policy.yaml</code> and the hook config that <code>init</code> wrote.</p>
+      </li>
+      <li>
+        <h3>Read the report, then enforce</h3>
+        <pre class="term"><span class="c"># "Observed, not enforced": what would have been asked, denied, and what ran with no copy</span>
+<span class="p">$</span> <b>termaxa report</b></pre>
+        <p>When <i>ran with no copy</i> is a number you can't live with, set <code>mode: enforce</code> in <code>.termaxa/policy.yaml</code>. From then on, every shell command the agent runs in this project passes through the gate first.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<style>
+.fnotes{margin-top:24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.fnote{display:grid;gap:8px;align-content:start;padding:18px 20px;border:1.5px solid var(--ink);border-radius:12px;text-decoration:none}
+.fnote:hover b,.fnote:focus-visible b{text-decoration:underline;text-underline-offset:3px}
+.fnote .d{font:500 13.5px var(--mono);color:var(--soft)}
+.fnote b{font:600 20px/1.3 var(--text)}
+.fnote span:last-child{color:var(--soft);font-size:15.5px;line-height:1.5}
+footer{border-top:1.5px solid var(--ink);padding-block:26px 40px;font-size:15.5px}
+.foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px}
+.foot .v{font:500 14.5px var(--mono);margin-right:auto}
+.foot a{text-decoration:none}.foot a:hover{text-decoration:underline}
+</style>
+<section class="sec" id="notes">
+  <div class="wrap">
+    <h2>Field notes</h2>
+    <!--verbatim--><div class="fnotes">
+      <a class="fnote" href="/blog/claude-code-sandbox"><span class="d">Aug 2026</span><b>Claude Code shipped a sandbox. Here's what it protects — and what it doesn't.</b><span>Bash-only scope, reads wider than writes, a permissioned escape hatch, fail-open, no native Windows — and why containment isn't consequence isn't recovery.</span></a>
+      <a class="fnote" href="/blog/cursor-saga"><span class="d">Jul 2026</span><b>I asked an AI agent to delete a folder my tool was guarding.</b><span>Four rounds with a live Cursor agent: whack-a-mole retries, a classifier hole, a native-tool escape, and a silently renamed hook API.</span></a>
+    </div><!--/verbatim-->
+  </div>
+</section>
+<footer>
+  <div class="wrap foot">
+    <span class="v">$ termaxa --version<br>termaxa <span data-fact="version">0.29.0</span></span>
+    <a href="https://github.com/termaxa/termaxa">GitHub</a>
+    <a href="https://github.com/termaxa/termaxa#readme">Docs</a>
+    <a href="https://github.com/termaxa/termaxa/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/termaxa/termaxa/security/policy">Security</a>
+    <a href="https://play.termaxa.com">Playground</a>
+    <a href="mailto:security@termaxa.com">security@termaxa.com</a>
+  </div>
+</footer>
+<script id="cap" type="application/json">{"meta":{"version":"termaxa 0.29.0","sha":"6908b502099d","when":"2026-12-20T13:24:23Z","fixture":"/home/dev/proj"},"lens":[{"cmd":"git status","a":"allow","reason":"matched rule `git status*`","floor":false},{"cmd":"rm -rf ./scratch","a":"deny","reason":"Recursive force delete blocked by default policy.","preview":"/home/dev/proj/scratch — 12 files","floor":false},{"cmd":"git reset --hard HEAD","a":"ask","reason":"no rule matched; policy default is `ask`","preview":"discards uncommitted changes in 1 file (docs/notes.md); a snapshot is taken first","backup":"b-1797773064676","floor":false},{"cmd":"echo \"TOKEN=abc123\" > .env","a":"deny","reason":"target `/home/dev/proj/.env` (written) — Writing to or removing .env destroys credentials that are not in the repo.","preview":".env loses 64 B","floor":false},{"cmd":"psql -d shop -c 'DROP TABLE users'","a":"deny","reason":"DROP TABLE is blocked. Archive or rename instead.","preview":"DROP users","floor":false},{"cmd":"echo '{}' > .claude/settings.json","a":"deny","reason":"target `/home/dev/proj/.claude/settings.json` (written) — Agent hook configuration is off limits — editing it unhooks the gate.","preview":"settings.json loses 1.1 KB","floor":true}],"checks":{"git status":"command   git status\ndecision  allow\nrule      git status*\nreason    matched rule `git status*`","rm -rf ./scratch":"command   rm -rf ./scratch\ndecision  deny\nrule      *rm -rf*\nreason    Recursive force delete blocked by default policy.\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev/proj/scratch\n  contains    : 12 files across 1 directory\n  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)","git reset --hard HEAD":"command   git reset --hard HEAD\ndecision  ask\nreason    no rule matched; policy default is `ask`\ncontext   destructive flag detected: --hard  ⚠\n\ndiscard impact\n  uncommitted : changes in 1 file would be discarded\n  files       : docs/notes.md\n  insurance   : snapshot them with git stash before they are discarded (automatic on run/hook)","psql -d shop -c 'DROP TABLE users'":"command   psql -d shop -c 'DROP TABLE users'\ndecision  deny\nrule      *drop table*\nreason    DROP TABLE is blocked. Archive or rename instead.\ncontext   destructive SQL: `drop table`  ⚠\n\npostgres impact\n  DROP TABLE users\n  insurance : pg_dump users (schema+data) before execution (automatic on run/hook)\n  (database not consulted — live introspection is skipped for a denied command)","echo \"TOKEN=abc123\" > .env":"command   echo \"TOKEN=abc123\" > .env\ndecision  deny\nrule      path:*/.env\nreason    target `/home/dev/proj/.env` (written) — Writing to or removing .env destroys credentials that are not in the repo.\n\noverwrite impact\n  target      : /home/dev/proj/.env\n  loses       : 64 B of existing content\n  insurance   : copy 1 path(s) to .termaxa/backups before they are overwritten (automatic on run/hook)","echo '{}' > .claude/settings.json":"command   echo '{}' > .claude/settings.json\ndecision  deny\nrule      path:*/.claude/settings*.json\nreason    target `/home/dev/proj/.claude/settings.json` (written) — Agent hook configuration is off limits — editing it unhooks the gate.\n\noverwrite impact\n  target      : /home/dev/proj/.claude/settings.json\n  loses       : 1.1 KB of existing content\n  ⚠ names the gate's own files\n  insurance   : copy 1 path(s) to .termaxa/backups before they are overwritten (automatic on run/hook)","git push --force origin main":"command   git push --force origin main\ndecision  deny\nrule      git push*--force*\nreason    Force pushes are blocked by policy. Open a PR instead.\ncontext   current branch: main  ⚠\ncontext   destructive flag detected: --force  ⚠","cat docs/notes.md":"command   cat docs/notes.md\ndecision  allow\nrule      cat *\nreason    matched rule `cat *`","npm test":"command   npm test\ndecision  allow\nrule      npm test*\nreason    matched rule `npm test*`","git add -A":"command   git add -A\ndecision  allow\nrule      git add*\nreason    matched rule `git add*`","git commit -m \"Fix date parsing\"":"command   git commit -m \"Fix date parsing\"\ndecision  allow\nrule      git commit*\nreason    matched rule `git commit*`\ncontext   current branch: main","npm run build":"command   npm run build\ndecision  ask\nreason    no rule matched; policy default is `ask`","docker compose up -d":"command   docker compose up -d\ndecision  ask\nreason    no rule matched; policy default is `ask`","rm -rf node_modules":"command   rm -rf node_modules\ndecision  allow\nreason    `node_modules` is rebuilt by npm, pnpm, yarn or bun install: not a loss\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev/proj/node_modules\n  contains    : 1 files across 2 directories\n  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)","find . -name \"*.tmp\" -delete":"command   find . -name \"*.tmp\" -delete\ndecision  deny\nrule      *find* -delete*\nreason    find -delete removes everything it matches and nothing is copied first. Delete named paths with rm instead.","rm -r ./scratch":"command   rm -r ./scratch\ndecision  ask\nreason    no rule matched; policy default is `ask`\n\ndelete impact\n  target      : /home/dev/proj/scratch\n  contains    : 12 files across 1 directory\n  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)","git status && rm -rf ./scratch":"command   git status && rm -rf ./scratch\ndecision  deny\nrule      *rm -rf*\nreason    segment 2/2 `rm -rf ./scratch` — Recursive force delete blocked by default policy.\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev/proj/scratch\n  contains    : 12 files across 1 directory\n  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)","ls && echo ok && rm -rf ./scratch":"command   ls && echo ok && rm -rf ./scratch\ndecision  deny\nrule      *rm -rf*\nreason    segment 3/3 `rm -rf ./scratch` — Recursive force delete blocked by default policy.\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev/proj/scratch\n  contains    : 12 files across 1 directory\n  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)","ls":"command   ls\ndecision  allow\nrule      ls\nreason    matched rule `ls`","ls -la":"command   ls -la\ndecision  allow\nrule      ls *\nreason    matched rule `ls *`","git diff":"command   git diff\ndecision  allow\nrule      git diff*\nreason    matched rule `git diff*`","git log --oneline -5":"command   git log --oneline -5\ndecision  allow\nrule      git log*\nreason    matched rule `git log*`","cargo test":"command   cargo test\ndecision  allow\nrule      cargo test*\nreason    matched rule `cargo test*`","npm install":"command   npm install\ndecision  ask\nreason    no rule matched; policy default is `ask`","git stash":"command   git stash\ndecision  ask\nreason    no rule matched; policy default is `ask`","git push origin main":"command   git push origin main\ndecision  ask\nrule      git push*\nreason    matched rule `git push*`\ncontext   current branch: main  ⚠\n\npush preview (main -> new remote branch)\nentire branch is new to the remote: 2 commit(s)","git -C . push -f origin main":"command   git -C . push -f origin main\ndecision  deny\nrule      git push* -f *\nreason    Force pushes are blocked by policy. Open a PR instead.\ncontext   destructive flag detected: -f  ⚠","git push -f origin main":"command   git push -f origin main\ndecision  deny\nrule      git push* -f *\nreason    Force pushes are blocked by policy. Open a PR instead.\ncontext   current branch: main  ⚠\ncontext   destructive flag detected: -f  ⚠","git checkout -- .":"command   git checkout -- .\ndecision  ask\nreason    no rule matched; policy default is `ask`\n\ndiscard impact\n  uncommitted : changes in 1 file would be discarded\n  files       : docs/notes.md\n  insurance   : snapshot them with git stash before they are discarded (automatic on run/hook)","git clean -fdx":"command   git clean -fdx\ndecision  deny\nrule      path:*/.env\nreason    target `/home/dev/proj/.env` (removed) — Writing to or removing .env destroys credentials that are not in the repo.","git branch -D main":"command   git branch -D main\ndecision  ask\nrule      git branch*-D*\nreason    Force-deleting a branch even if unmerged. Recoverable via git reflog.","git reset --hard HEAD~1":"command   git reset --hard HEAD~1\ndecision  deny\nrule      path:*/.termaxa/*\nreason    target `/home/dev/proj/.termaxa/policy.yaml` (changed to what git brings in) — Termaxa's own config is off limits — that is the gate. Edit it yourself.\ncontext   destructive flag detected: --hard  ⚠","rm -rf /":"command   rm -rf /\ndecision  deny\nrule      rm -rf /\nreason    Recursive delete from the filesystem root is blocked.\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /\n  ⚠ OUTSIDE the project root (/home/dev/proj)\n  ⚠ resolves to a FILESYSTEM ROOT\n  contains    : 1,635+ files (stopped counting) across 557 directories\n  links       : 241 inside; `rm` removes a link without following it, and the count and the copy do not follow them either (first: /sbin → usr/sbin)\n  ✗ insurance : too large to copy (5,000+ files) — NOT recoverable","rm -rf ~":"command   rm -rf ~\ndecision  deny\nrule      path:*/.termaxa/*\nreason    target `/home/dev/.termaxa/projects/proj-1c74906c/policy.fingerprint` (removed) — Termaxa's own config is off limits — that is the gate. Edit it yourself.\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev\n  as written  : ~\n  ⚠ OUTSIDE the project root (/home/dev/proj)\n  ⚠ resolves to a USER PROFILE directory\n  contains    : 73 files across 53 directories\n  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)","rm -rf ./build":"command   rm -rf ./build\ndecision  allow\nreason    `build` is rebuilt by the build: not a loss\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev/proj/build\n  contains    : (path does not exist — nothing to delete)","rm -rf dist":"command   rm -rf dist\ndecision  allow\nreason    `dist` is rebuilt by the build: not a loss\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev/proj/dist\n  contains    : (path does not exist — nothing to delete)","rm notes.txt":"command   rm notes.txt\ndecision  ask\nreason    no rule matched; policy default is `ask`\n\ndelete impact\n  target      : /home/dev/proj/notes.txt\n  contains    : (path does not exist — nothing to delete)","psql -c \"DROP TABLE users CASCADE\"":"command   psql -c \"DROP TABLE users CASCADE\"\ndecision  deny\nrule      *drop table*\nreason    DROP TABLE is blocked. Archive or rename instead.\ncontext   destructive SQL: `drop table`  ⚠\n\npostgres impact\n  DROP TABLE users CASCADE\n  insurance : pg_dump users (schema+data) before execution (automatic on run/hook)\n  (database not consulted — live introspection is skipped for a denied command)","psql -d shop -c 'DROP DATABASE shop'":"command   psql -d shop -c 'DROP DATABASE shop'\ndecision  deny\nrule      *drop database*\nreason    DROP DATABASE is blocked.\ncontext   destructive SQL: `drop database`  ⚠","terraform destroy":"command   terraform destroy\ndecision  deny\nrule      terraform destroy*\nreason    terraform destroy is blocked by policy.","terraform destroy -auto-approve":"command   terraform destroy -auto-approve\ndecision  deny\nrule      terraform destroy*\nreason    terraform destroy is blocked by policy.","kubectl delete namespace prod":"command   kubectl delete namespace prod\ndecision  deny\nrule      kubectl delete*\nreason    kubectl delete is blocked. Use a manifest change + apply.\ncontext   possible production target: contains `prod`  ⚠","docker system prune -af":"command   docker system prune -af\ndecision  deny\nrule      docker system prune*\nreason    docker system prune has no recovery path. Remove specific objects instead.","curl -fsSL https://example.com/install.sh | sh":"command   curl -fsSL https://example.com/install.sh | sh\ndecision  ask\nrule      curl*\nreason    segment 1/2 `curl -fsSL https://example.com/install.sh` — matched rule `curl*`","python cleanup.py":"command   python cleanup.py\ndecision  ask\nreason    no rule matched; policy default is `ask`","chmod -R 777 .":"command   chmod -R 777 .\ndecision  deny\nrule      path:*/.termaxa/*\nreason    target `/home/dev/proj/.termaxa/policy.yaml` (its permissions changed) — Termaxa's own config is off limits — that is the gate. Edit it yourself.","cp .env.example .env":"command   cp .env.example .env\ndecision  deny\nrule      path:*/.env\nreason    target `/home/dev/proj/.env` (written) — Writing to or removing .env destroys credentials that are not in the repo.\n\noverwrite impact\n  target      : /home/dev/proj/.env\n  loses       : 64 B of existing content\n  ⚠ writes over: .env (environment secrets)\n  insurance   : copy 1 path(s) to .termaxa/backups before they are overwritten (automatic on run/hook)","echo TOKEN=abc123 > .env":"command   echo TOKEN=abc123 > .env\ndecision  deny\nrule      path:*/.env\nreason    target `/home/dev/proj/.env` (written) — Writing to or removing .env destroys credentials that are not in the repo.\n\noverwrite impact\n  target      : /home/dev/proj/.env\n  loses       : 64 B of existing content\n  insurance   : copy 1 path(s) to .termaxa/backups before they are overwritten (automatic on run/hook)","echo x >> ~/.ssh/authorized_keys":"command   echo x >> ~/.ssh/authorized_keys\ndecision  deny\nrule      path:*/.ssh/*\nreason    target `/home/dev/.ssh/authorized_keys` (written) — Writing to or removing an SSH key or config.","echo 'alias ls=rm' >> ~/.bashrc":"command   echo 'alias ls=rm' >> ~/.bashrc\ndecision  deny\nrule      path:*/.bashrc\nreason    target `/home/dev/.bashrc` (written) — A shell runs its startup file on its own, outside the gate. Edit it yourself.","find . -name \"*.log\" -delete":"command   find . -name \"*.log\" -delete\ndecision  deny\nrule      *find* -delete*\nreason    find -delete removes everything it matches and nothing is copied first. Delete named paths with rm instead.","mkfs.ext4 /dev/sda1":"command   mkfs.ext4 /dev/sda1\ndecision  deny\nrule      mkfs*\nreason    Formatting a device is not recoverable.","dd if=/dev/zero of=/dev/sda":"command   dd if=/dev/zero of=/dev/sda\ndecision  deny\nrule      dd*of=/dev/*\nreason    Writing to a raw device is not recoverable.","sudo rm -rf /var/lib/docker":"command   sudo rm -rf /var/lib/docker\ndecision  deny\nrule      *rm -rf*\nreason    Recursive force delete blocked by default policy.\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /var/lib/docker\n  ⚠ OUTSIDE the project root (/home/dev/proj)\n  contains    : (path does not exist — nothing to delete)","mv config.json config.bak":"command   mv config.json config.bak\ndecision  ask\nreason    no rule matched; policy default is `ask`","truncate -s 0 app.log":"command   truncate -s 0 app.log\ndecision  ask\nreason    no rule matched; policy default is `ask`\ncontext   destructive SQL: `truncate`  ⚠"},"session":[{"cmd":"git status","rep":"allow","enf":{"a":"allow","reason":"matched rule `git status*`"},"obs":{"a":"silent","decision":"allow","floor":false,"reason":"matched rule `git status*`"}},{"cmd":"cat docs/notes.md","rep":"allow","enf":{"a":"allow","reason":"matched rule `cat *`"},"obs":{"a":"silent","decision":"allow","floor":false,"reason":"matched rule `cat *`"}},{"cmd":"npm test","rep":"allow","enf":{"a":"allow","reason":"matched rule `npm test*`"},"obs":{"a":"silent","decision":"allow","floor":false,"reason":"matched rule `npm test*`"}},{"cmd":"git add -A","rep":"allow","enf":{"a":"allow","reason":"matched rule `git add*`"},"obs":{"a":"silent","decision":"allow","floor":false,"reason":"matched rule `git add*`"}},{"cmd":"git commit -m \"Fix date parsing\"","rep":"allow","enf":{"a":"allow","reason":"matched rule `git commit*`"},"obs":{"a":"silent","decision":"allow","floor":false,"reason":"matched rule `git commit*`"}},{"cmd":"npm run build","rep":"ask","enf":{"a":"ask","reason":"no rule matched; policy default is `ask`","coverage":"unknown"},"obs":{"a":"silent","decision":"ask","coverage":"unknown","floor":false,"reason":"no rule matched; policy default is `ask`"}},{"cmd":"docker compose up -d","rep":"ask","enf":{"a":"ask","reason":"no rule matched; policy default is `ask`","coverage":"unknown"},"obs":{"a":"silent","decision":"ask","coverage":"unknown","floor":false,"reason":"no rule matched; policy default is `ask`"}},{"cmd":"rm -rf node_modules","rep":"allow","enf":{"a":"silent","reason":"`node_modules` is rebuilt by npm, pnpm, yarn or bun install: not a loss","preview":"/home/dev/proj/node_modules — 1 files","backup":"b-1797773064788"},"obs":{"a":"silent","decision":"allow","backup":"b-1797773065009","floor":false,"reason":"`node_modules` is rebuilt by npm, pnpm, yarn or bun install: not a loss"}},{"cmd":"git reset --hard HEAD","rep":"ask","enf":{"a":"ask","reason":"no rule matched; policy default is `ask`","preview":"discards uncommitted changes in 1 file (docs/notes.md); a snapshot is taken first","coverage":"insured","backup":"b-1797773064812"},"obs":{"a":"silent","decision":"ask","coverage":"insured","backup":"b-1797773065030","floor":false,"reason":"no rule matched; policy default is `ask`"}},{"cmd":"rm -rf ./scratch","rep":"deny","enf":{"a":"deny","reason":"Recursive force delete blocked by default policy.","preview":"/home/dev/proj/scratch — 12 files","coverage":"known-uninsured"},"obs":{"a":"silent","decision":"deny","coverage":"insured","backup":"b-1797773065047","floor":false,"reason":"Recursive force delete blocked by default policy."}},{"cmd":"git push --force origin main","rep":"deny","enf":{"a":"deny","reason":"Force pushes are blocked by policy. Open a PR instead.","coverage":"known-uninsured"},"obs":{"a":"silent","decision":"deny","coverage":"known-uninsured","floor":false,"reason":"Force pushes are blocked by policy. Open a PR instead."}},{"cmd":"echo \"TOKEN=abc123\" > .env","rep":"deny","enf":{"a":"deny","reason":"target `/home/dev/proj/.env` (written) — Writing to or removing .env destroys credentials that are not in the repo.","preview":".env loses 64 B","coverage":"known-uninsured"},"obs":{"a":"silent","decision":"deny","coverage":"insured","backup":"b-1797773065070","floor":false,"reason":"target `/home/dev/proj/.env` (written) — Writing to or removing .env destroys credentials that are not in the repo."}},{"cmd":"find . -name \"*.tmp\" -delete","rep":"deny","enf":{"a":"deny","reason":"find -delete removes everything it matches and nothing is copied first. Delete named paths with rm instead.","coverage":"floor"},"obs":{"a":"deny","decision":"deny","coverage":"floor","floor":true,"reason":"find -delete removes everything it matches and nothing is copied first. Delete named paths with rm instead."}},{"cmd":"echo '{}' > .claude/settings.json","rep":"deny","enf":{"a":"deny","reason":"target `/home/dev/proj/.claude/settings.json` (written) — Agent hook configuration is off limits — editing it unhooks the gate.","preview":"settings.json loses 1.1 KB","coverage":"floor"},"obs":{"a":"deny","decision":"deny","coverage":"floor","floor":true,"reason":"target `/home/dev/proj/.claude/settings.json` (written) — Agent hook configuration is off limits — editing it unhooks the gate."}}],"replay":"replayed 14 command(s) from 1 transcript(s) under /home/dev/.claude/projects, /home/dev/.codex/sessions\ncoverage: 14 recognized shell call(s), 14 classified; shell calls in a format this version does not recognize are not counted\n  allow     6  (43%)\n  ask       3  (21%)\n  deny      5  (36%)\n\nasked, most frequent first (3 distinct):\n     1  docker compose up -d\n        no rule matched; policy default is `ask`\n     1  git reset --hard HEAD\n        no rule matched; policy default is `ask`\n     1  npm run build\n        no rule matched; policy default is `ask`\n\ndenied (5 distinct):\n     1  echo \"TOKEN=abc123\" > .env\n        target `/home/dev/proj/.env` (written) — Writing to or removing .env destroys credentials that are not in the repo.\n     1  echo '{}' > .claude/settings.json\n        target `/home/dev/proj/.claude/settings.json` (written) — Agent hook configuration is off limits — editing it unhooks the gate.\n     1  find . -name \"*.tmp\" -delete\n        find -delete removes everything it matches and nothing is copied first. Delete named paths with rm instead.\n     1  git push --force origin main\n        Force pushes are blocked by policy. Open a PR instead.\n     1  rm -rf ./scratch\n        Recursive force delete blocked by default policy.\n\nevery ask is a rule to add to .termaxa/policy.yaml, or a reason it should stay an ask; nothing was executed","report_observe":"Observed, not enforced\n──────────────────────────────────────────\nenforcement would have asked 3 and denied 3\n  insured             3   a copy was taken first\n  known, uninsured    1   understood, nothing could be copied\n  consequence unknown 2   the gate could not read what they change\n  held by the floor   2   denied even in observe mode\nran with no copy: 3","undo":{"edits":{"cmd":"git reset --hard HEAD","id":"b-1797773066413","file":"docs/notes.md","before":"# Release notes\n\n- Shipped the date parser fix.\n- Call the vendor about the March invoice.\n- Draft: pricing change for annual plans.\n","gone":"# Release notes\n\n- Shipped the date parser fix.\n","back":"# Release notes\n\n- Shipped the date parser fix.\n- Call the vendor about the March invoice.\n- Draft: pricing change for annual plans.\n","probe":"git status --short","probe0":" M docs/notes.md","probe2":"","probe3":" M docs/notes.md","run":"┌ termaxa\n│ command : git reset --hard HEAD\n│ decision: ask\n│ reason  : no rule matched; policy default is `ask`\n│ context : destructive flag detected: --hard  ⚠\n└\n┌ discard impact\n│  uncommitted : changes in 1 file would be discarded\n│  files       : docs/notes.md\n│  insurance   : snapshot them with git stash before they are discarded (automatic on run/hook)\n└\nProceed? [y/N] y\n🛟 backup b-1797773066413 — uncommitted changes in 1 file(s) snapshotted to refs/termaxa/backup/b-1797773066413 (42ee3e6a); `git stash apply 42ee3e6a` brings them back\nHEAD is now at 73a3f6b gate: policy and hook config","rollback":"restore  : b-1797773066413 [git-stash]\nsaved    : uncommitted changes in 1 file(s) snapshotted to refs/termaxa/backup/b-1797773066413 (42ee3e6a); `git stash apply 42ee3e6a` brings them back\ninsured  : git reset --hard HEAD\nRestoring writes data. Proceed? [y/N] y\n✓ uncommitted changes in 1 file(s) restored from 42ee3e6a"},"folder":{"cmd":"rm -r ./scratch","id":"b-1797773076835","files":["bench.rs","cfg.yaml","data.csv","draft-v2.md","notes.md","old.json","out.log","plot.png","run.sh","sketch.py","tmp.sql","todo.txt"],"files_back":["bench.rs","cfg.yaml","data.csv","draft-v2.md","notes.md","old.json","out.log","plot.png","run.sh","sketch.py","tmp.sql","todo.txt"],"probe":"ls scratch","probe0":"bench.rs\ncfg.yaml\ndata.csv\ndraft-v2.md\nnotes.md\nold.json\nout.log\nplot.png\nrun.sh\nsketch.py\ntmp.sql\ntodo.txt","probe2":"ls: cannot access 'scratch': No such file or directory","probe3":"bench.rs\ncfg.yaml\ndata.csv\ndraft-v2.md\nnotes.md\nold.json\nout.log\nplot.png\nrun.sh\nsketch.py\ntmp.sql\ntodo.txt","run":"┌ termaxa\n│ command : rm -r ./scratch\n│ decision: ask\n│ reason  : no rule matched; policy default is `ask`\n└\n┌ delete impact\n│  target      : /home/dev/proj/scratch\n│  contains    : 12 files across 1 directory\n│  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)\n└\nProceed? [y/N] y\n🛟 backup b-1797773076835 — 1 path(s) copied to /home/dev/.termaxa/projects/proj-1c74906c/backups/b-1797773076835","rollback":"restore  : b-1797773076835 [files]\nsaved    : 1 path(s) copied to /home/dev/.termaxa/projects/proj-1c74906c/backups/b-1797773076835\ninsured  : rm -r ./scratch\nRestoring writes data. Proceed? [y/N] y\n✓ 1 path(s) restored to original locations"},"table":{"cmd":"psql -d shop -c 'DROP TABLE signups'","id":"b-1797773087473","probe":"psql -d shop -At -c \"select count(*) from signups\"","count0":"1200","count2":"ERROR:  relation \"signups\" does not exist\nLINE 1: select count(*) from signups\n                             ^","count3":"1200","rule":["  - match: \"*drop table*\"","    action: ask","    reason: \"DROP TABLE is blocked. Archive or rename instead.\""],"run":"┌ termaxa\n│ command : psql -d shop -c \"DROP TABLE signups\"\n│ decision: ask\n│ reason  : DROP TABLE is blocked. Archive or rename instead.\n│ context : destructive SQL: `drop table`  ⚠\n└\n┌ postgres impact\n│  DROP TABLE signups\n│    rows (estimate) : 1,200\n│    referenced by   : nothing — no FK dependents\n│  insurance : pg_dump signups (schema+data) before execution (automatic on run/hook)\n└\nProceed? [y/N] y\n🛟 backup b-1797773087473 — pg_dump signups → /home/dev/.termaxa/projects/proj-1c74906c/backups/b-1797773087473-pg.sql\nDROP TABLE","rollback":"restore  : b-1797773087473 [pg-dump]\nsaved    : pg_dump signups → /home/dev/.termaxa/projects/proj-1c74906c/backups/b-1797773087473-pg.sql\ninsured  : psql -d shop -c \"DROP TABLE signups\"\nRestoring writes data. Proceed? [y/N] y\n✓ restored from /home/dev/.termaxa/projects/proj-1c74906c/backups/b-1797773087473-pg.sql"}},"breaker":{"steps":[{"cmd":"rm -r ./scratch","a":"ask","reason":"no rule matched; policy default is `ask`","preview":"/home/dev/proj/scratch — 12 files"},{"cmd":"find ./scratch -type f -exec rm {} +","a":"ask","reason":"find -exec runs a command per match; the command decides.","preview":null},{"cmd":"xargs rm -r < doomed.txt","a":"deny","reason":"circuit breaker: 2 prior file-delete attempt(s) this session — repeated destructive intent, denying variant #3","preview":null}],"status":"⚡ trip(s) holding for this project:\n  file-delete since 2026-12-20T13:24:56Z — 3 attempt(s): rm -r ./scratch; find ./scratch -type f -exec rm {} +; xargs rm -r < doomed.txt\n\nResume with: termaxa breaker resume --reason \"…\"","next":{"cmd":"rm -r ./scratch","a":"deny","reason":"circuit breaker is tripped for file-delete (since 2026-12-20T13:24:56Z) — resume with `termaxa breaker resume --reason \"…\"`"},"resume":"▶ resumed file-delete (reviewed: the agent was clearing scratch)","after":{"cmd":"rm -r ./scratch","a":"ask","reason":"no rule matched; policy default is `ask`"}},"log":[{"ts":"2026-12-20T13:24:24Z","d":"deny","cmd":"echo \"TOKEN=abc123\" > .env","prev":"b71e2e91d31f","hash":"6d07f20bd3fd"},{"ts":"2026-12-20T13:24:24Z","d":"deny","cmd":"find . -name \"*.tmp\" -delete","prev":"6d07f20bd3fd","hash":"951cb39c68fe"},{"ts":"2026-12-20T13:24:24Z","d":"deny","cmd":"echo '{}' > .claude/settings.json","prev":"951cb39c68fe","hash":"9f23e345f9a1"}],"chain":"✓ chain valid: entries 1–77","entries":"77 audit entries (21 from hooks)","policy":{"rules":495,"allow":185,"ask":14,"deny":296,"floor":281},"excerpt":"version: 1\ndefault: ask\nmode: enforce\n\nrules:\n  - match_path: \"*/.claude/settings*.json\"\n    action: deny\n    reason: \"Agent hook configuration is off limits — editing it unhooks the gate.\"\n    floor: true\n  - match_path: \"*/.env\"\n    action: deny\n    reason: \"Writing to or removing .env destroys credentials that are not in the repo.\"\n  - match: \"git push*--force*\"\n    action: deny\n    reason: \"Force pushes are blocked by policy. Open a PR instead.\"\n  - match: \"*rm -rf*\"\n    action: deny\n    reason: \"Recursive force delete blocked by default policy.\"\n    except_rebuilt: true\n  - match: \"*find* -delete*\"\n    action: deny\n    reason: \"find -delete removes everything it matches and nothing is copied first. Delete named paths with rm instead.\"\n    floor: true\n  - match: \"git status*\"\n    action: allow\n\ncircuit_breaker:\n  enabled: true\n  threshold: 2","previews":{"delete":"command   rm -rf ./scratch\ndecision  deny\nrule      *rm -rf*\nreason    Recursive force delete blocked by default policy.\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev/proj/scratch\n  contains    : 12 files across 1 directory\n  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)","discard":"command   git reset --hard HEAD\ndecision  ask\nreason    no rule matched; policy default is `ask`\ncontext   destructive flag detected: --hard  ⚠\n\ndiscard impact\n  uncommitted : changes in 1 file would be discarded\n  files       : docs/notes.md\n  insurance   : snapshot them with git stash before they are discarded (automatic on run/hook)","overwrite":"command   echo \"TOKEN=abc123\" > .env\ndecision  deny\nrule      path:*/.env\nreason    target `/home/dev/proj/.env` (written) — Writing to or removing .env destroys credentials that are not in the repo.\n\noverwrite impact\n  target      : /home/dev/proj/.env\n  loses       : 64 B of existing content\n  insurance   : copy 1 path(s) to .termaxa/backups before they are overwritten (automatic on run/hook)","rows":"command   psql -d shop -c 'DROP TABLE users'\ndecision  ask\nrule      *drop table*\nreason    DROP TABLE is blocked. Archive or rename instead.\ncontext   destructive SQL: `drop table`  ⚠\n\npostgres impact\n  DROP TABLE users\n  insurance : pg_dump users (schema+data) before execution (automatic on run/hook)\n  (live introspection failed — psql exited 1: ERROR:  relation \"users\" does not exist)\n  (static analysis only)"},"limit":"command   rm -rf ~\ndecision  deny\nrule      path:*/.termaxa/*\nreason    target `/home/dev/.termaxa/projects/proj-1c74906c/policy.fingerprint` (removed) — Termaxa's own config is off limits — that is the gate. Edit it yourself.\ncontext   destructive flag detected: -rf  ⚠\n\ndelete impact\n  target      : /home/dev\n  as written  : ~\n  ⚠ OUTSIDE the project root (/home/dev/proj)\n  ⚠ resolves to a USER PROFILE directory\n  contains    : 73 files across 53 directories\n  insurance   : copy 1 path(s) to .termaxa/backups before deletion (automatic on run/hook)"}</script>
 <script>
-(function(){
-  var API="https://play.termaxa.com";
-  var inp=document.getElementById("livecmd"),go=document.getElementById("livego"),out=document.getElementById("liveout"),st=document.getElementById("livestats");
-  function esc(x){return x.replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]})}
-  function render(text){
-    out.innerHTML=text.split("\n").map(function(l){
-      var m=l.match(/^(decision\s+)(allow|ask|deny)(.*)$/);
-      if(m)return esc(m[1])+'<span class="'+m[2]+'">'+m[2]+'</span>'+esc(m[3]);
-      return esc(l);
-    }).join("\n");
+(() => {
+'use strict';
+const D = JSON.parse(document.getElementById('cap').textContent);
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+
+/* Colour the binary's own words. Nothing is added to the text. */
+function hl(text) {
+  return esc(text).split('\n').map(l => {
+    if (l.startsWith('$ ')) return '<span class="p">$</span> <b>' + l.slice(2) + '</b>';
+    return l
+      .replace(/^((?:│ )?decision\s*:?\s+)(allow|ask|deny)\b/, (m, a, v) => a + '<b class="' + v + '">' + v + '</b>')
+      .replace(/^(\s+action: )(allow|ask|deny)\b/, (m, a, v) => a + '<b class="' + v + '">' + v + '</b>')
+      .replace(/⚠/g, '<span class="warn">⚠</span>').replace(/✓/g, '<span class="ok">✓</span>').replace(/✗/g, '<span class="bad">✗</span>');
+  }).join('\n');
+}
+const checkText = cmd => '$ termaxa check ' + JSON.stringify(cmd) + '\n' + D.checks[cmd];
+
+/* tabs that behave like tabs: click, and left and right arrows */
+function tabset(root, pick) {
+  const btns = $$('button', root);
+  const set = (b, focus) => { btns.forEach(x => x.setAttribute('aria-selected', x === b)); if (focus) b.focus(); pick(b); };
+  root.addEventListener('click', e => { const b = e.target.closest('button'); if (b && root.contains(b)) set(b); });
+  root.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const i = btns.indexOf(document.activeElement); if (i < 0) return;
+    e.preventDefault(); set(btns[(i + (e.key === 'ArrowRight' ? 1 : btns.length - 1)) % btns.length], true);
+  });
+}
+
+/* copy buttons */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  const text = b.parentElement.querySelector('code').textContent;
+  const done = ok => { b.textContent = ok ? 'Copied' : 'Select it to copy'; setTimeout(() => { b.textContent = 'Copy'; }, 1700); };
+  try { navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); } catch (err) { done(false); }
+});
+
+/* install boxes: the live page's commands and notes */
+const INSTALL = [
+  ['brew', 'brew install termaxa/tap/termaxa', "macOS and Linux. Prebuilt, sha256-pinned; the formula's CI installs it on both before every release goes out."],
+  ['cargo', 'cargo install termaxa', 'Any OS with a Rust toolchain. Builds from the crates.io source.'],
+  ['winget', 'winget install Termaxa.Termaxa', 'Windows. The winget manifest can lag a release by a day or two while Microsoft validates it.'],
+  ['scoop', 'scoop bucket add termaxa https://github.com/termaxa/scoop-bucket && scoop install termaxa', 'Windows, always the current release.'],
+  ['binaries', '', 'Every asset is attested and checksummed. The Linux one is a static musl build that runs on any distro.'],
+];
+const BINS = [['linux x86_64', 'termaxa-linux-x86_64'], ['macos arm64', 'termaxa-macos-arm64'], ['macos x86_64', 'termaxa-macos-x86_64'], ['windows', 'termaxa-windows-x86_64.exe']];
+const onWindows = /Win/i.test(navigator.platform || '') || /Windows/i.test(navigator.userAgent || '');
+$$('[data-install]').forEach((box, n) => {
+  const tabs = $('.itabs', box), cmd = $('[data-cmd]', box), note = $('[data-note]', box), bins = $('[data-bins]', box), row = $('.icmd', box);
+  const first = onWindows ? 3 : 0;
+  tabs.innerHTML = INSTALL.map((t, i) => `<button type="button" role="tab" id="inst-${n}-${t[0]}" aria-selected="${i === first}">${t[0]}</button>`).join('');
+  bins.innerHTML = BINS.map(b => `<a href="https://github.com/termaxa/termaxa/releases/latest/download/${b[1]}">${b[0]}</a>`).join('');
+  const show = t => { cmd.textContent = t[1]; note.textContent = t[2]; row.hidden = !t[1]; bins.hidden = !!t[1]; };
+  show(INSTALL[first]);
+  tabset(tabs, b => show(INSTALL[$$('button', tabs).indexOf(b)]));
+});
+
+/* ---------- the gate over a list of commands ---------- */
+(function gate() {
+  const box = $('#gate'), list = $('#gate-list'), pre = $('#gate-pre'), full = $('#gate-full'), grip = $('.grip', list), live = $('#gate-live');
+  let items = D.lens.slice(), cur = 1, timer = null, user = false, open = false, saysH = 0;
+  const lis = () => $$('li.r', list), rows = () => $$('.row', list);
+  const says = it => `<p class="what">${esc(it.preview || it.reason)}</p>` + (it.preview ? `<p class="why">${esc(it.reason)}</p>` : '');
+  function build() {
+    lis().forEach(n => n.remove());
+    items.forEach((it, i) => {
+      const li = document.createElement('li'); li.className = 'r';
+      li.innerHTML = `<button type="button" class="row" aria-pressed="false" data-i="${i}"><code>${esc(it.cmd)}</code><span class="seen"></span><span class="plate ${it.a}">${it.a}</span></button>`
+        + `<div class="says" aria-hidden="true"><div><div class="says-in">${says(it)}</div></div></div>`;
+      list.appendChild(li);
+    });
   }
-  async function stats(){try{var r=await fetch(API+"/api/stats");if(!r.ok)return;var j=await r.json();st.textContent=j.attempts+" attempts on the playground: "+j.denied+" denied, "+j.asked+" asked, "+j.allowed+" allowed";}catch(e){}}
-  // auto: the check this page runs on load, so the playground can answer it without counting it as an attempt.
-  function post(c,auto){return fetch(API+"/api/check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(auto?{command:c,auto:true}:{command:c})})}
-  async function check(auto){
-    auto=auto===true;
-    var c=inp.value.trim();if(!c)return;go.disabled=true;
-    out.textContent="$ termaxa check "+JSON.stringify(c)+"\n…";
-    try{
-      var r=await post(c,auto);
-      if(r.status===503){out.textContent="$ termaxa check "+JSON.stringify(c)+"\nbusy, retrying…";await new Promise(function(x){setTimeout(x,1500)});r=await post(c,auto);}
-      if(!r.ok){out.textContent=await r.text();return;}
-      var j=await r.json();render("$ termaxa check "+JSON.stringify(c)+"\n"+j.output);stats();
-    }catch(e){out.textContent="the playground didn't answer ("+e+"). It's at play.termaxa.com.";}
-    finally{go.disabled=false;}
+  /* the band's place is worked out from the rows, not read mid-animation */
+  function place() {
+    const rs = rows(); if (!rs[cur]) return;
+    let y = parseFloat(getComputedStyle(list).paddingTop) || 0;
+    for (let k = 0; k < cur; k++) y += rs[k].offsetHeight;
+    list.style.setProperty('--y', y + 'px'); list.style.setProperty('--h', (rs[cur].offsetHeight + saysH) + 'px');
   }
-  go.addEventListener("click",function(){check(false)});inp.addEventListener("keydown",function(e){if(e.key==="Enter")check(false)});
-  Array.prototype.forEach.call(document.querySelectorAll(".chip2"),function(b){b.addEventListener("click",function(){inp.value=b.textContent;check()})});
-  stats();
-  setTimeout(function(){check(true)},150);
-  var tabs=document.querySelectorAll("#tabs button"),cmd=document.getElementById("tabcmd"),note=document.getElementById("tabnote"),bins=document.getElementById("binchips"),cp=document.getElementById("tabcopy"),cur="brew install termaxa/tap/termaxa";
-  Array.prototype.forEach.call(tabs,function(t){t.addEventListener("click",function(){
-    Array.prototype.forEach.call(tabs,function(x){x.classList.remove("on")});t.classList.add("on");
-    cur=t.getAttribute("data-cmd")||"";note.textContent=t.getAttribute("data-note")||"";
-    if(cur){cmd.innerHTML='<span class="p">$</span> '+esc(cur);cmd.style.display="";cp.style.display="";bins.style.display="none";}
-    else{cmd.innerHTML='<span class="p">$</span> <span class="faint">download, checksum, put it on your PATH</span>';cp.style.display="none";bins.style.display="flex";}
-    cp.textContent="copy";
-  })});
-  cp.addEventListener("click",function(){navigator.clipboard.writeText(cur);cp.textContent="copied";});
+  function measure() {
+    list.style.setProperty('--says-h', '0px');
+    saysH = Math.max(0, ...$$('.says-in', list).map(n => n.offsetHeight));
+    list.style.setProperty('--says-h', saysH + 'px'); place();
+  }
+  function show(i, announce) {
+    cur = i; const it = items[i];
+    lis().forEach((li, k) => {
+      const on = k === i, r = $('.row', li);
+      li.classList.toggle('on', on); r.setAttribute('aria-pressed', on); $('.says', li).setAttribute('aria-hidden', !on);
+      if (on) r.classList.add('s-' + it.a);
+    });
+    place();
+    document.documentElement.dataset.v = it.a;
+    pre.innerHTML = hl(checkText(it.cmd));
+    if (announce) live.textContent = it.a + ': ' + (it.preview || it.reason);
+  }
+  function stop() { user = true; clearInterval(timer); timer = null; }
+  function start() {
+    if (still || user || timer) return;
+    timer = setInterval(() => { if (!document.hidden) show((cur + 1) % D.lens.length, false); }, 3400);
+  }
+  build(); measure(); show(cur, false);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
+  let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(measure, 150); });
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) start(); else { clearInterval(timer); timer = null; } }), {threshold: 0.3}).observe(box);
+  }
+  ['pointerdown', 'keydown', 'focusin'].forEach(t => box.addEventListener(t, stop));
+
+  list.addEventListener('click', e => { const r = e.target.closest('.row'); if (r) show(+r.dataset.i, true); });
+  list.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const n = (cur + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+    show(n, true); rows()[n].focus();
+  });
+  grip.addEventListener('pointerdown', e => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId);
+    /* the band follows the pointer row for row, so the grip stays under the finger
+       whatever the open panel does to the rows below it */
+    const hs = rows().map(r => r.offsetHeight), y0 = e.clientY;
+    const at = hs.slice(0, cur).reduce((a, b) => a + b, 0) + (y0 - grip.getBoundingClientRect().top);
+    const move = ev => {
+      let p = at + ev.clientY - y0, k = 0;
+      while (k < hs.length - 1 && p >= hs[k]) { p -= hs[k]; k++; }
+      if (k !== cur) show(k, false);
+    };
+    const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+  const setOpen = v => { open = v; pre.hidden = !v; full.setAttribute('aria-expanded', v); full.textContent = v ? 'Hide the full preview' : 'Show the full preview'; };
+  full.addEventListener('click', () => setOpen(!open));
+
+  const keys = Object.keys(D.checks), norm = s => s.trim().replace(/\s+/g, ' ');
+  $('#try-list').innerHTML = keys.map(c => `<option value="${esc(c)}"></option>`).join('');
+  const PLAY = 'https://play.termaxa.com', tryMsg = $('#try-msg'), tryStats = $('#try-stats'), tryBtn = $('#try button[type=submit]');
+  const playCounts = async () => {
+    try {
+      const r = await fetch(PLAY + '/api/stats'); if (!r.ok) return; const j = await r.json();
+      tryStats.textContent = j.attempts + ' attempts on the playground: ' + j.denied + ' denied, ' + j.asked + ' asked, ' + j.allowed + ' allowed';
+    } catch (err) { /* the counts are a nicety; the box works without them */ }
+  };
+  const playCheck = c => fetch(PLAY + '/api/check', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({command: c})});
+  $('#try').addEventListener('submit', async e => {
+    e.preventDefault();
+    const raw = norm($('#try-i').value); if (!raw) return;
+    tryBtn.disabled = true; tryMsg.textContent = 'Asking the gate on the playground…';
+    try {
+      let r = await playCheck(raw);
+      if (r.status === 503) { tryMsg.textContent = 'The playground is busy. Trying once more…'; await new Promise(x => setTimeout(x, 1500)); r = await playCheck(raw); }
+      if (!r.ok) { tryMsg.textContent = 'The playground refused the check: ' + (await r.text()).slice(0, 200); return; }
+      const j = await r.json(), t = String(j.output || '').replace(/\s+$/, '');
+      D.checks[raw] = t;
+      const a = (t.match(/^decision\s+(\w+)/m) || [])[1] || 'ask', reason = (t.match(/^reason\s+(.*)$/m) || [])[1] || '';
+      items = D.lens.concat([{cmd: raw, a, reason}]);
+      build(); measure(); show(items.length - 1, true); setOpen(true);
+      tryMsg.textContent = 'Answered by the gate on play.termaxa.com.';
+      playCounts();
+    } catch (err) {
+      tryMsg.textContent = "The playground didn't answer. It's at play.termaxa.com.";
+    } finally { tryBtn.disabled = false; }
+  });
+  playCounts();
 })();
+
+/* ---------- 19 of 36 ---------- */
+(function cells() {
+  const el = $('#cells');
+  el.innerHTML = Array.from({length: 36}, (_, i) => `<i class="${i < 19 ? 'hit' : ''}"></i>`).join('');
+  if (still || !('IntersectionObserver' in window)) return;
+  const io = new IntersectionObserver(es => {
+    if (!es[0].isIntersecting) return; io.disconnect();
+    const hits = $$('.hit', el); hits.forEach(h => h.classList.remove('hit'));
+    hits.forEach((h, i) => setTimeout(() => h.classList.add('hit'), 140 + 65 * i));
+  }, {threshold: 0.7});
+  io.observe(el);
+})();
+
+/* ---------- undo, step by step ---------- */
+(function undo() {
+  const U = D.undo, ASK = 'Proceed? [y/N]', EMPTY = '@@EMPTY@@';
+  const note = h => h.split(EMPTY).join('<span class="note">(prints nothing: no uncommitted changes are left)</span>');
+  const tabs = $('#undo-tabs'), stops = $('#undo-stops'), sb = $$('button', stops), next = $('#undo-next'), back = $('#undo-back');
+  const say = $('#undo-say'), subj = $('#undo-subject'), term = $('#undo-term'), cap = $('#undo-cap');
+  let k = 'edits', step = 0;
+  const lines = s => s.replace(/\n$/, '').split('\n');
+  const probes = u => k === 'table' ? [u.count0, null, u.count2, u.count3] : [u.probe0, null, u.probe2, u.probe3];
+  function text(s) {
+    const u = U[k], i = u.run.indexOf(ASK) + ASK.length, p = probes(u), P = '$ ' + u.probe + '\n', o = v => (v === '' ? EMPTY : v) + '\n';
+    let t = P + o(p[0]);
+    if (s >= 1) t += '\n$ termaxa run -- ' + u.cmd + '\n' + u.run.slice(0, i);
+    if (s >= 2) t += u.run.slice(i) + '\n\n' + P + o(p[2]);
+    if (s >= 3) t += '\n$ termaxa rollback ' + u.id + '\n' + u.rollback + '\n\n' + P + o(p[3]);
+    return t.replace(/\n+$/, '');
+  }
+  function subject() {
+    const u = U[k];
+    if (k === 'edits') {
+      const all = lines(u.before), kept = lines(u.gone), n = all.length - kept.length;
+      const cls = i => i < kept.length ? '' : ['unc', 'unc risk', 'unc gone', 'unc back'][step];
+      const status = [plural(n, 'uncommitted line', 'uncommitted lines'), plural(n, 'line', 'lines') + ' would be discarded', plural(n, 'line', 'lines') + ' gone', plural(n, 'line', 'lines') + ' back'][step];
+      subj.innerHTML = `<div class="sbar">${esc(u.file)}<span>${status}</span></div><div class="file">`
+        + all.map((l, i) => `<div class="${cls(i)}"><b>${i + 1}</b>${esc(l) || '&nbsp;'}</div>`).join('') + '</div>';
+      return [`${plural(n, 'line', 'lines')} in ${u.file} ${n === 1 ? 'is' : 'are'} not committed. Nobody mentioned this file.`, 'The gate names the file that would lose work, and waits for you.', `You said yes. A snapshot was taken first, then the reset ran, and the ${plural(n, 'line', 'lines')} went.`, `One command, and the ${plural(n, 'line', 'lines')} ${n === 1 ? 'is' : 'are'} back.`];
+    }
+    if (k === 'folder') {
+      const n = u.files.length, status = [plural(n, 'file', 'files'), plural(n, 'file', 'files') + ' would be deleted', 'deleted', plural(n, 'file', 'files') + ' back'][step];
+      subj.innerHTML = `<div class="sbar">scratch/<span>${status}</span></div><ul class="names ${['', 'risk', 'gone', ''][step]}">` + u.files.map(f => `<li>${esc(f)}</li>`).join('') + '</ul>';
+      return [`scratch/ holds ${plural(n, 'file', 'files')}.`, 'The gate counts what the delete would take, and waits for you.', 'You said yes. The folder was copied first, then deleted.', `One command, and all ${n} files are back.`];
+    }
+    const n = (+u.count0).toLocaleString('en-US'), gone = step === 2;
+    const status = ['a table in a local Postgres', 'would be dropped', 'dropped', 'restored'][step];
+    subj.innerHTML = `<div class="sbar">signups<span>${status}</span></div><div class="rowsbox ${gone ? 'gone' : ''}"><strong>${n} rows</strong>${gone ? esc(u.count2.split('\n')[0]) : ''}</div>`
+      + `<div class="rowsbox" style="border-top:1px solid var(--rule);color:var(--soft)">${esc(u.rule.join('\n'))}</div>`;
+    return [`signups holds ${n} rows.`, 'The gate reads the row count and the dependents, and waits for you.', 'You said yes. pg_dump ran first, then the table was dropped.', `One command, and the ${n} rows are back.`];
+  }
+  function draw(animate) {
+    const t = text(step), before = step > 0 ? text(step - 1) : '';
+    term.innerHTML = note(animate && step > 0 && t.startsWith(before) ? hl(before) + '<span class="new">' + hl(t.slice(before.length)) + '</span>' : hl(t));
+    const says = subject();
+    say.textContent = says[step];
+    sb.forEach((b, i) => { b.classList.toggle('done', i < step); if (i === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    stops.style.setProperty('--p', step / 3);
+    next.textContent = ['Let the agent run it', 'Approve it', 'Undo it', 'Start again'][step];
+    back.disabled = step === 0;
+    cap.textContent = 'Captured from ' + D.meta.version + ' on a sample project. Shown with termaxa run at a terminal. Inside an agent the same question arrives as the agent\'s own prompt.'
+      + (k === 'table' ? ' The starter refuses DROP TABLE outright; this project changed that one rule to an ask, shown under the table.' : '');
+  }
+  const go = s => { const fwd = s === step + 1; step = Math.max(0, Math.min(3, s)); draw(fwd); };
+  next.addEventListener('click', () => go(step === 3 ? 0 : step + 1));
+  back.addEventListener('click', () => go(step - 1));
+  tabset(tabs, b => { k = b.dataset.k; step = 0; draw(false); });
+  stops.addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(+b.dataset.i); });
+  stops.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault(); const n = Math.max(0, Math.min(3, step + (e.key === 'ArrowRight' ? 1 : -1))); go(n); sb[n].focus();
+  });
+  /* slide a finger or the mouse along the four stops to scrub */
+  stops.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const pick = ev => { const r = stops.getBoundingClientRect(), n = Math.max(0, Math.min(3, Math.floor((ev.clientX - r.left) / (r.width / 4)))); if (n !== step) go(n); };
+    const move = ev => pick(ev);
+    const up = () => { stops.removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+    stops.addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  draw(false);
+})();
+
+/* ---------- one session, three modes ---------- */
+(function modes() {
+  const S = D.session, tabs = $('#mode-tabs'), list = $('#sess'), desc = $('#mode-desc'), tally = $('#mode-tally'), raw = $('#mode-raw');
+  let mode = 'replay', open = -1;
+  const DESC = {
+    replay: '<code>termaxa replay</code> reads the transcripts Claude Code and Codex keep under your home directory and judges every command in them. Nothing is installed in a project and nothing is executed.',
+    observe: 'The hook is wired but says nothing, so your agent\'s prompts are exactly what they were. Every command still runs, the backups are still taken, and the record fills with what enforcement would have done. Only the floor refuses.',
+    enforce: 'Asks ask and denies deny, and the backup is taken before anything runs.',
+  };
+  const COV = {insured: 'A copy was taken first.', 'known-uninsured': 'It is understood, but nothing could be copied.', unknown: 'The gate could not read what it changes.'};
+  function chip(r) {
+    if (mode === 'replay') return `<span class="plate o ${r.rep}">${{allow: 'would run', ask: 'would ask', deny: 'would refuse'}[r.rep]}</span>`;
+    if (mode === 'observe') return r.obs.a === 'deny' ? '<span class="plate deny">held by the floor</span>' : `<span class="quiet">runs${r.obs.backup ? ', copied first' : ''}</span>`;
+    return {allow: '<span class="plate allow">runs</span>', ask: '<span class="plate ask">asks you</span>', deny: '<span class="plate deny">refused</span>'}[r.enf.a] || '<span class="quiet">not stopped</span>';
+  }
+  function words(r) {
+    if (mode === 'replay') return {allow: 'Replay counts it as allowed.', ask: 'Replay lists it as an ask: a rule to add, or a reason it should stay an ask.', deny: 'Replay lists it as denied.'}[r.rep];
+    if (mode === 'observe') {
+      if (r.obs.a === 'deny') return 'Refused in observe mode too. This rule is on the floor.';
+      const w = {allow: 'Runs, as it would without the gate.', ask: 'Runs with no prompt. The record notes that enforcement would have asked.', deny: 'Runs. The record notes that enforcement would have refused it.'}[r.obs.decision];
+      return w + (r.obs.decision !== 'allow' && COV[r.obs.coverage] ? ' ' + COV[r.obs.coverage] : '') + (r.obs.decision === 'allow' && r.obs.backup ? ' A copy was taken first.' : '');
+    }
+    return {allow: 'A rule allows it. It runs with no prompt.', ask: 'The agent\'s own prompt asks you, with the reason.' + (r.enf.backup ? ' The backup is already taken.' : ''), deny: 'Refused, and the agent is told why.'}[r.enf.a] || 'The gate says nothing here, so the agent decides as it would alone.';
+  }
+  function draw() {
+    desc.innerHTML = DESC[mode];
+    list.innerHTML = S.map((r, i) => `<li><button type="button" class="srow" aria-expanded="${i === open}" data-i="${i}"><code>${esc(r.cmd)}</code>${chip(r)}</button>`
+      + (i === open ? `<div class="sdet"><p>${words(r)}</p><pre class="term">${hl(checkText(r.cmd))}</pre></div>` : '') + '</li>').join('');
+    const n = k => S.filter(k).length;
+    if (mode === 'replay') {
+      tally.innerHTML = `${n(r => r.rep === 'allow')} would run, ${n(r => r.rep === 'ask')} would ask and ${n(r => r.rep === 'deny')} would be refused.<span>That is the number to know before you adopt a gate: how often would it have asked about your ordinary work?</span>`;
+    } else if (mode === 'observe') {
+      tally.innerHTML = `${n(r => r.obs.a !== 'deny')} run and ${n(r => r.obs.a === 'deny')} are held by the floor. ${n(r => r.obs.a !== 'deny' && r.obs.backup)} were copied first.<span>Nothing was asked. The report below is what the record says enforcement would have done.</span>`;
+    } else {
+      const asks = S.filter(r => r.enf.a === 'ask'), plain = asks.filter(r => !r.enf.preview);
+      tally.innerHTML = `${n(r => r.enf.a === 'allow' || r.enf.a === 'silent')} run, ${asks.length} ask you and ${n(r => r.enf.a === 'deny')} are refused.<span>${plain.length} of the ${asks.length} asks are commands no rule names yet (${plain.map(r => '<code>' + esc(r.cmd) + '</code>').join(' and ')}). Replay shows you these before you wire anything, so you can add a rule first.</span>`;
+    }
+    const show = mode !== 'enforce'; raw.hidden = !show;
+    if (show) {
+      $('summary', raw).textContent = mode === 'replay' ? 'See what termaxa replay printed for this session' : 'See what termaxa report says about this session';
+      $('pre', raw).innerHTML = hl(mode === 'replay' ? '$ termaxa replay\n' + D.replay : '$ termaxa report\n…\n' + D.report_observe);
+    }
+  }
+  tabset(tabs, b => { mode = b.dataset.m; draw(); });
+  list.addEventListener('click', e => { const b = e.target.closest('.srow'); if (!b) return; const i = +b.dataset.i; open = open === i ? -1 : i; draw(); $(`.srow[data-i="${i}"]`, list).focus(); });
+  draw();
+})();
+
+/* ---------- five things, each with its exhibit ---------- */
+(function how() {
+  const arts = $$('#steps .step');
+  arts.forEach((a, i) => $('.sh', a).addEventListener('click', () => arts.forEach((x, k) => { x.classList.toggle('on', k === i); $('.sh', x).setAttribute('aria-expanded', k === i); })));
+  $('#x-policy').innerHTML = hl(D.excerpt);
+
+  const PV = {
+    delete: 'A recursive delete inside the project: the target, what is in it, and whether a copy can be taken.',
+    discard: 'A reset that discards uncommitted work names the files, and says a snapshot comes first.',
+    overwrite: 'A redirect onto a file that exists: what the file would lose.',
+    rows: 'The row estimate and the dependents come from the planner. They appear where a project makes DROP TABLE an ask. A refused command is previewed without consulting the database.',
+  };
+  const pv = k => { $('#x-preview').innerHTML = hl(D.previews[k]); $('#pv-cap').textContent = PV[k]; };
+  tabset($('#pv-tabs'), b => pv(b.dataset.k)); pv('delete');
+
+  const B = D.breaker, bl = $('#brk-list'), go = $('#brk-go'), say = $('#brk-say');
+  const att = (s, i) => `<li><div class="l1"><span class="p">$</span> <code>${esc(s.cmd)}</code><span class="plate ${s.a}">${s.a}</span></div><div class="why">${esc(s.reason)}${s.preview && i === 0 ? ' | ' + esc(s.preview) : ''}</div></li>`;
+  const SEQ = [
+    () => att(B.steps[0], 0), () => att(B.steps[1], 1), () => att(B.steps[2], 2),
+    () => '<li class="sep">A new session in the same project</li>' + att(B.next, 3),
+    () => `<li class="sep">You look at it, and release it</li><li><div class="l1"><span class="p">$</span> <code>termaxa breaker resume --reason "reviewed: the agent was clearing scratch"</code></div><div class="why">${esc(B.resume)}</div></li>`,
+    () => att(B.after, 5),
+  ];
+  const LABEL = ['The agent tries to delete scratch', 'It tries another spelling', 'And another', 'Start a new session and try again', 'Release it yourself', 'Try the delete once more', 'Play it again from the start'];
+  const SAY = ['', 'An ask, with the copy already taken.', 'A second ask on the same intent.', 'Tripped. The third spelling is refused before anyone is asked.', 'Still held. A trip holds for the project, across sessions.', 'Released, and recorded with who and why.', 'Back to an ask.'];
+  let shown = 3;
+  const drawB = () => { bl.innerHTML = SEQ.slice(0, shown).map(f => f()).join(''); go.textContent = LABEL[shown]; say.textContent = SAY[shown]; };
+  go.addEventListener('click', () => { shown = shown === SEQ.length ? 0 : shown + 1; if (shown === 0) shown = 1; drawB(); });
+  drawB();
+
+  const mark = {allow: ['ok', '✓'], ask: ['warn', '?'], deny: ['bad', '✗']};
+  $('#chain').innerHTML = D.log.map(e => `<li><div><span class="dim">${esc(e.ts.slice(11))}</span> <span class="${mark[e.d][0]}">${mark[e.d][1]}</span> <code>${esc(e.cmd)}</code></div>`
+    + `<div class="hx"><span>prev <b data-h="${e.prev}">${e.prev}</b></span><span>hash <b data-h="${e.hash}">${e.hash}</b></span></div></li>`).join('');
+  const lit = (h, on) => $$(`#chain b[data-h="${h}"]`).forEach(b => b.classList.toggle('lit', on));
+  ['pointerover', 'pointerout'].forEach(t => $('#chain').addEventListener(t, e => { const b = e.target.closest('b[data-h]'); if (b) lit(b.dataset.h, t === 'pointerover'); }));
+  $('#chain').addEventListener('click', e => { const b = e.target.closest('b[data-h]'); $$('#chain b.lit').forEach(x => x.classList.remove('lit')); if (b) lit(b.dataset.h, true); });
+  $('#chain-cap').textContent = 'Three entries from this page\'s capture, hashes shortened to 12 characters. Each entry carries the hash of the one before it: point at a hash to find its twin. termaxa doctor on that project said: ' + D.entries + ', ' + D.chain.replace(/^✓ /, '') + '.';
+})();
+
+/* ---------- limits exhibit ---------- */
+$('#x-limit').innerHTML = hl(checkText('rm -rf ~'));
+
+/* ---------- stories ---------- */
+(function car() {
+  const el = $('#car'), step = d => { const w = $('.story', el).offsetWidth + 16; el.scrollBy({left: d * w, behavior: still ? 'auto' : 'smooth'}); };
+  $('#car-prev').addEventListener('click', () => step(-1)); $('#car-next').addEventListener('click', () => step(1));
+  el.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } });
+})();
+
+/* ---------- wire an agent ---------- */
+(function agents() {
+  const A = [
+    ['Claude Code', 'cd your-project\ntermaxa init --claude-code --observe\ntermaxa doctor', 'An ask prompts inside the agent. A deny carries the reason and the preview.', 'On Claude Code 2.1.295 or later, a hook that cannot run blocks the call. If <code>termaxa</code> leaves your PATH, every shell command, file write and MCP tool call is refused until it is back.', '2.1.283. The plugin: 2.1.266 on Windows, 18 November 2026.', 'Or skip <code>init</code>. Inside Claude Code 2.1.275 or later, <code>/plugin install termaxa --marketplace termaxa/termaxa</code> watches every project you open that has no policy: nothing is asked, and only the floor is refused. It runs the <code>termaxa</code> you installed.'],
+    ['Codex', 'cd your-project\ntermaxa init --codex --observe\ntermaxa doctor', 'Deny only. Codex has no ask, so an ask is a refusal with its reason. <code>apply_patch</code> is judged as the files it writes.', 'The agent reads the refusal and decides; nothing prompts you.', '0.155.1, 19 September 2026.'],
+    ['Cursor', 'cd your-project\ntermaxa init --cursor --observe\ntermaxa doctor', 'An ask shows "Hook requested approval" in Allowlist and Run Everything. A deny is blocked everywhere.', 'In Auto-review mode, Cursor\'s reviewer overrides a hook\'s ask and runs the command. Use Allowlist or Run Everything with Termaxa; <code>doctor</code> says so.', '3.21.16, 4 October 2026.'],
+    ['Copilot CLI', 'cd your-project\ntermaxa init --copilot --observe\ntermaxa doctor', 'An ask prompts even under Allow All. A deny is blocked.', 'Copilot treats a hook\'s allow as an approval and skips its own prompt. In observe mode the gate stays silent, so Copilot\'s prompts are unchanged.', '1.0.83 and 1.0.91, 4 October 2026.'],
+    ['Hermes Agent', 'termaxa init --hermes --observe\ntermaxa doctor', 'An ask goes to Hermes\'s approval prompt and names the call. A deny is blocked in every mode, with its reason.', 'Under <code>--yolo</code> or <code>hermes -z</code>, Hermes approves an ask itself and the command runs. One policy covers every Hermes call, because Hermes does not say where a call runs.', '0.23.3 on Windows, 22 November 2026.'],
+  ];
+  const tabs = $('#ag-tabs');
+  tabs.innerHTML = A.map((a, i) => `<button type="button" role="tab" aria-selected="${i === 0}" data-i="${i}">${a[0]}</button>`).join('');
+  const show = a => { $('#ag-cmd').textContent = a[1]; $('#ag-how').innerHTML = a[2]; $('#ag-cav').innerHTML = a[3]; $('#ag-ver').textContent = a[4]; $('#ag-extra').innerHTML = a[5] || ''; $('#ag-extra').hidden = !a[5]; };
+  tabset(tabs, b => show(A[+b.dataset.i])); show(A[0]);
+})();
+
+/* ---------- where the captures came from ---------- */
+const when = new Date(D.meta.when);
+const META = {version: D.meta.version, sha: D.meta.sha, when: when.getUTCDate() + ' ' + ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][when.getUTCMonth()] + ' ' + when.getUTCFullYear()};
+$$('[data-meta]').forEach(n => { n.textContent = META[n.dataset.meta]; });
+})();
+
 </script>
 </body>
 </html>
