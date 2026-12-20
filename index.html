@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Termaxa — a gate for the shell commands AI coding agents run</title>
-<meta name="description" content="The agent's prompt shows you the command; Termaxa shows you the consequence. It previews the blast radius, backs up first, blocks the dangerous ones, and keeps a hash-chained record of every decision. Claude Code, Codex, Cursor, Copilot, Hermes Agent. Free and open source. Try it in your browser at play.termaxa.com.">
-<meta property="og:title" content="Termaxa — a cooperative gate for the shell commands AI agents run">
-<meta property="og:description" content="Preview what will happen. Protect what matters. Roll back when you're wrong. A windshield, not a sandbox.">
+<title>Termaxa: stop destructive commands from AI coding agents</title>
+<meta name="description" content="Stops destructive commands like rm -rf and DROP TABLE before AI coding agents run them. It shows what they would destroy, backs up first, and lets you undo.">
+<meta property="og:title" content="Termaxa: stop destructive commands from AI coding agents">
+<meta property="og:description" content="A Rust hook that stops destructive commands like rm -rf, git reset --hard and DROP TABLE before AI coding agents run them. When one does run, it backs up the files first, so you can undo it.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://termaxa.com">
 <meta property="og:image" content="https://termaxa.com/og-image.png">
@@ -226,7 +226,7 @@
   <!-- HERO: the gate, live -->
   <div class="screen">
     <div class="screen-in">
-      <div class="cmdline"><span class="p">$</span> <span class="cmd">termaxa</span> <span class="faint">— a cooperative gate for the shell commands AI agents run</span></div>
+      <div class="cmdline"><span class="p">$</span> <span class="cmd">termaxa</span> <span class="faint"># stops destructive commands before AI coding agents run them</span></div>
       <div class="wordmark"><svg class="wm-svg" viewBox="0 0 400 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="termaxa">
     <text x="0" y="68" font-family="'JetBrains Mono',monospace" font-weight="700" font-size="82" letter-spacing="-2" fill="#4ade80">termaxa</text>
   </svg></div>
